@@ -48,6 +48,8 @@ class BridgeConfig:
     tap_mute: bool = True
     tap_volume_lock: bool = True
     tap_trim_db: float = 0.0      # measured loopback gain, compensated in software
+    setup_complete: bool = False  # first-run wizard finished
+    minimize_to_tray: bool = True
     sample_rate: int = 48000
     block_frames: int = 480
     capture_buffer_ms: float = 200.0

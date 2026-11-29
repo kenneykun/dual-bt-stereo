@@ -1,4 +1,4 @@
-"""Build a standalone Windows executable with PyInstaller.
+﻿"""Build a standalone Windows executable with PyInstaller.
 
     .venv\\Scripts\\python.exe build.py
 
@@ -29,6 +29,7 @@ def main() -> int:
         "--icon", str(ROOT / "assets" / "icon.ico"),
         "--add-data", f"{ROOT / 'assets'}{';'}assets",
         "--collect-all", "customtkinter",
+        "--collect-submodules", "pystray",
         "--exclude-module", "matplotlib",
         "--exclude-module", "pandas",
         "--exclude-module", "PIL.ImageQt",

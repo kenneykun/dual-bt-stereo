@@ -224,3 +224,17 @@ def open_player(dev_id: str, samplerate: int, buffer_ms: float):
     blocksize = max(256, int(samplerate * buffer_ms / 1000.0))
     spk = sc.get_speaker(dev_id)
     return spk.player(samplerate=samplerate, channels=2, blocksize=blocksize)
+
+
+def play_tone(dev_id: str, freq: float = 660.0, seconds: float = 0.7,
+              amp: float = 0.28, samplerate: int = 48000) -> None:
+    """Short faded beep straight to one endpoint (used by the setup wizard)."""
+    import numpy as np
+
+    n = max(1, int(samplerate * seconds))
+    t = np.arange(n) / samplerate
+    fade = np.minimum(1.0, np.minimum(t * 60.0, (seconds - t) * 60.0))
+    x = (amp * np.sin(2 * np.pi * freq * t) * np.clip(fade, 0.0, 1.0)).astype(np.float32)
+    stereo = np.column_stack([x, x])
+    with open_player(dev_id, samplerate, 300.0) as p:
+        p.play(stereo)

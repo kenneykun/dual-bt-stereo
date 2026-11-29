@@ -1,4 +1,7 @@
-numpy>=1.26
+﻿numpy>=1.26
 scipy>=1.11
 SoundCard>=0.4.3
 pycaw>=20230407
+customtkinter>=5.2
+pystray>=0.19
+Pillow>=10

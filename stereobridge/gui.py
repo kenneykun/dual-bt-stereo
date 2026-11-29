@@ -1,4 +1,4 @@
-﻿"""Modern (CustomTkinter) control surface.
+"""Modern (CustomTkinter) control surface.
 
 Main window stays deliberately shallow: pick devices, pick a tone preset,
 set the two volumes, press start.  Everything fine-grained lives in a
@@ -17,32 +17,9 @@ import customtkinter as ctk
 from . import config, devices, presets
 from . import layout as layout_mod
 from .engine import Bridge
-
-# --------------------------------------------------------------------------
-# design tokens
-# --------------------------------------------------------------------------
-BG = "#0d0f13"
-CARD = "#161a21"
-CARD_HI = "#1f242e"
-LINE = "#2a303b"
-TEXT = "#e9edf3"
-MUTED = "#858e9e"
-ACCENT = "#3d7dfa"
-ACCENT_H = "#2f68d8"
-OK = "#2ecc71"
-WARN = "#f2b134"
-DANGER = "#e74c3c"
-
-FAMILY = "Microsoft YaHei UI"
-
-
-def F(size: int, weight: str = "normal") -> ctk.CTkFont:
-    return ctk.CTkFont(family=FAMILY, size=size, weight=weight)
-
-
-def center(win, w: int, h: int) -> None:
-    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
-    win.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 2 - 30)}")
+from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
+                    MUTED, OK, TEXT, WARN, center)
+from .tray import Tray
 
 
 class SliderRow:
@@ -92,6 +69,9 @@ class AdvancedWindow(ctk.CTkToplevel):
                      text_color=TEXT).pack(side="left")
         ctk.CTkLabel(head, text="这里才是混音台；主界面日常用不着",
                      font=F(12), text_color=MUTED).pack(side="left", padx=12)
+        ctk.CTkButton(head, text="重新引导", width=96, height=32, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self._run_wizard).pack(side="right", padx=(0, 8))
         ctk.CTkButton(head, text="恢复默认", width=96, height=32, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._reset).pack(side="right")
@@ -262,6 +242,10 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.app.sync_chips()
         self.app.sync_volumes()
         self.app.push()
+
+    def _run_wizard(self) -> None:
+        self.destroy()
+        self.app.after(60, self.app.open_wizard)
 
     def refresh_status(self, stats: dict | None) -> None:
         for ed in self.editors:
@@ -624,6 +608,9 @@ class App(ctk.CTk):
         self._atexit_done = False
         self.advanced: AdvancedWindow | None = None
         self.layout_win: LayoutWindow | None = None
+        self.wizard: object | None = None
+        self.tray: Tray | None = None
+        self._tray_notice = False
         self._chip_buttons: list[dict] = [{}, {}]
 
         self.title("双蓝牙立体声")
@@ -639,7 +626,89 @@ class App(ctk.CTk):
         self._build_footer()
 
         self.refresh_devices()
+        self._start_tray()
         self._poll()
+        if not self.cfg.setup_complete:
+            self.after(600, self.open_wizard)
+
+    # -- tray / window lifetime ------------------------------------------
+    def _start_tray(self) -> None:
+        if not self.cfg.minimize_to_tray:
+            return
+        try:
+            from .paths import resource
+            tray = Tray(self, resource("assets/icon.png"))
+            if tray.start():
+                self.tray = tray
+                self.after(1500, self._log_tray_state)
+            else:
+                self.log_error(f"托盘不可用：{tray.error}")
+        except Exception as exc:
+            self.tray = None
+            self.log_error(f"托盘初始化失败：{exc}")
+
+    def _log_tray_state(self) -> None:
+        """Write the Shell_NotifyIcon outcome to app.log (support-friendly)."""
+        try:
+            icon = getattr(self.tray, "_icon", None)
+            state = {
+                "icon_created": icon is not None,
+                "shell_visible": bool(getattr(icon, "visible", False)),
+                "error": getattr(self.tray, "error", "") or "",
+            }
+            with (config.CONFIG_DIR / "app.log").open("a", encoding="utf-8") as fh:
+                fh.write(f"[{time.strftime('%H:%M:%S')}] tray {state}\n")
+        except Exception:
+            pass
+
+    def show_window(self) -> None:
+        try:
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+        except Exception:
+            pass
+
+    def hide_window(self) -> None:
+        if self.tray is None:
+            self.iconify()
+            return
+        self.withdraw()
+        if not self._tray_notice:
+            self._tray_notice = True
+            self.tray.notify("双蓝牙立体声",
+                             "已最小化到托盘，音频桥继续运行。右键图标可以退出。")
+
+    def on_close(self) -> None:
+        """X button: hide to the tray while the bridge keeps running."""
+        if self.tray is not None and self.cfg.minimize_to_tray:
+            self.hide_window()
+            return
+        self.quit_app()
+
+    def quit_app(self) -> None:
+        try:
+            self.stop()
+        except Exception:
+            pass
+        try:
+            if self._default_switched and self._orig_default:
+                devices.set_default_render(self._orig_default)
+        except Exception:
+            pass
+        try:
+            config.save(self.cfg)
+        except Exception:
+            pass
+        try:
+            if self.tray is not None:
+                self.tray.stop()
+        except Exception:
+            pass
+        try:
+            self.destroy()
+        except Exception:
+            pass
 
     # -- header ----------------------------------------------------------
     def _set_icon(self) -> None:
@@ -931,6 +1000,8 @@ class App(ctk.CTk):
                                text_color=TEXT)
         self.pill.configure(text="运行中", text_color=OK)
         self.lbl_state.configure(text="运行中", text_color=OK)
+        if self.tray is not None:
+            self.tray.refresh()
 
     def stop(self) -> None:
         if self.bridge is not None:
@@ -941,6 +1012,8 @@ class App(ctk.CTk):
         self.lbl_state.configure(text="已停止", text_color=MUTED)
         self.meter.set(0)
         self._restore_tap()
+        if self.tray is not None:
+            self.tray.refresh()
 
     def _apply_tap_mute(self) -> None:
         if not self.cfg.tap_device_id:
@@ -1002,6 +1075,17 @@ class App(ctk.CTk):
             return
         self.layout_win = LayoutWindow(self)
 
+    def open_wizard(self) -> None:
+        from .wizard import Wizard
+        try:
+            if self.wizard is not None and self.wizard.winfo_exists():
+                self.wizard.lift()
+                return
+        except Exception:
+            pass
+        self.wizard = Wizard(self)
+        self.show_window()
+
     # -- misc ------------------------------------------------------------
     def log_error(self, msg: str) -> None:
         try:
@@ -1044,21 +1128,16 @@ class App(ctk.CTk):
             pass
         self.after(160, self._poll)
 
-    def on_close(self) -> None:
-        try:
-            self.stop()
-            config.save(self.cfg)
-        except Exception:
-            pass
-        self.destroy()
 
-
-def run(autostart: bool = False, open_layout: bool = False) -> int:
+def run(autostart: bool = False, open_layout: bool = False,
+        open_wizard: bool = False) -> int:
     ctk.set_appearance_mode("dark")
     app = App()
     app.protocol("WM_DELETE_WINDOW", app.on_close)
     if open_layout:
         app.after(600, app.open_layout)
+    if open_wizard:
+        app.after(400, app.open_wizard)
     if autostart:
         app.after(900, app.start)
     app.mainloop()

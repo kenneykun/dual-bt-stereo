@@ -1,4 +1,4 @@
-"""Entry point.
+﻿"""Entry point.
 
     run.py                     GUI
     run.py --autostart         GUI, bridge starts by itself
@@ -59,7 +59,8 @@ def main() -> int:
 
     from stereobridge import gui
     return gui.run(autostart="--autostart" in sys.argv,
-                   open_layout="--layout" in sys.argv)
+                   open_layout="--layout" in sys.argv,
+                   open_wizard="--wizard" in sys.argv)
 
 
 def _entry() -> int:
