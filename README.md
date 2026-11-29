@@ -43,7 +43,7 @@ Windows 本身**没有**"两台蓝牙设备同时独立出声"的能力：
 
 ## 快速开始
 
-1. 到右侧 **Releases** 下载 `双蓝牙立体声.exe`，双击运行
+1. 到右侧 **Releases** 下载 `DualBTStereo.exe`（列表里显示为「双蓝牙立体声」），双击运行
    （也可以自己跑 `build.bat` 打包；首次运行 Windows 可能提示"未知发布者"，
    点"更多信息 → 仍要运行"即可）
 2. 首次启动会自动弹出 **设置向导**，按提示选监听源、两只音箱、试音确认，三分钟走完
@@ -275,6 +275,19 @@ build.bat
 
 会重新生成图标、用 PyInstaller 打包，产出 `dist\双蓝牙立体声.exe`（约 60 MB，首次启动约 2–3 秒解包）。
 
+发布到 GitHub：
+
+```bat
+.venv\Scripts\python.exe release.py
+```
+
+会按 `stereobridge/__init__.py` 里的版本号建好对应 tag 的 Release、上传 exe，
+并把附件挂上中文 label。两个坑脚本里已经处理掉了：
+
+- GitHub 会**静默忽略**非 ASCII 的附件名，上传时带中文名会变成 `default.exe`，
+  所以文件按 `DualBTStereo.exe` 上传，中文名放在 label 里；
+- 60 MB 的 POST 用 urllib 会以 `SSLEOF` 断开，脚本改用 `curl --http1.1` 并禁用 `Expect:`。
+
 ## 配置与日志
 
 打包版写在 **`%APPDATA%\DualBTStereo\`**；源码版写在项目的 `configs\` 里。
@@ -323,6 +336,8 @@ build.bat
 ```
 run.py                   入口（--devices / --selftest / --autostart / --layout）
 build.py build.bat       打包脚本（产物在 dist/，不进仓库，走 Releases 发布）
+release.py               发布：建 tag、上传 exe、挂中文 label
+RELEASE_NOTES.md         当前版本的 Release 说明
 setup.bat start.bat      源码版的安装/启动（中文名 安装环境.bat / 启动.bat 是别名）
 make_icon.py             生成 assets/icon.*
 stereobridge/
