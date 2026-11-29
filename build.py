@@ -1,4 +1,4 @@
-﻿"""Build a standalone Windows executable with PyInstaller.
+"""Build a standalone Windows executable with PyInstaller.
 
     .venv\\Scripts\\python.exe build.py
 

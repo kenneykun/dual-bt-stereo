@@ -238,3 +238,41 @@ def play_tone(dev_id: str, freq: float = 660.0, seconds: float = 0.7,
     stereo = np.column_stack([x, x])
     with open_player(dev_id, samplerate, 300.0) as p:
         p.play(stereo)
+
+
+def render_click_track(beats: int = 8, interval: float = 0.6,
+                       samplerate: int = 48000, freq: float = 1500.0,
+                       click_ms: float = 22.0, amp: float = 0.45):
+    """A metronome buffer: sharp 1.5 kHz ticks exactly ``interval`` apart."""
+    import numpy as np
+
+    total = int(samplerate * (interval * beats + 0.25))
+    buf = np.zeros(total, dtype=np.float32)
+    n = int(samplerate * click_ms / 1000.0)
+    t = np.arange(n) / samplerate
+    click = (amp * np.sin(2 * np.pi * freq * t) *
+             np.exp(-t * 40.0)).astype(np.float32)
+    for k in range(beats):
+        at = int(k * interval * samplerate)
+        take = min(n, total - at)
+        if take > 0:
+            buf[at:at + take] += click[:take]
+    return np.column_stack([buf, buf])
+
+
+def play_click_track(dev_id: str, beats: int = 8, interval: float = 0.6,
+                     samplerate: int = 48000, on_anchor=None) -> None:
+    """Play the metronome; ``on_anchor(t0)`` fires as the first sample goes out.
+
+    t0 (perf_counter) is the reference the caller correlates taps against.
+    The whole track is a single buffer, so the spacing between beats is
+    exact — only the absolute anchor is affected by device buffering, and
+    that cancels out when two speakers are compared.
+    """
+    import time as _time
+
+    buf = render_click_track(beats, interval, samplerate)
+    with open_player(dev_id, samplerate, 400.0) as p:
+        if on_anchor is not None:
+            on_anchor(_time.perf_counter())
+        p.play(buf)

@@ -1,4 +1,4 @@
-﻿"""Entry point.
+"""Entry point.
 
     run.py                     GUI
     run.py --autostart         GUI, bridge starts by itself

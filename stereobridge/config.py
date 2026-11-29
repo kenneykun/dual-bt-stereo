@@ -1,4 +1,4 @@
-﻿"""Configuration objects + JSON persistence."""
+"""Configuration objects + JSON persistence."""
 from __future__ import annotations
 
 import dataclasses

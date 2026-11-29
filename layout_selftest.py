@@ -1,4 +1,4 @@
-﻿"""Room-layout maths, no audio devices involved.
+"""Room-layout maths, no audio devices involved.
 
     python layout_selftest.py
 """
