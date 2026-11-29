@@ -93,6 +93,9 @@ bth.BluetoothFindNextRadio.restype = wt.BOOL
 bth.BluetoothFindRadioClose.argtypes = [wt.HANDLE]
 bth.BluetoothFindRadioClose.restype = wt.BOOL
 
+bth.BluetoothRemoveDevice.argtypes = [ctypes.POINTER(_BT_ADDR)]
+bth.BluetoothRemoveDevice.restype = wt.DWORD
+
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel32.CloseHandle.argtypes = [wt.HANDLE]
 
@@ -384,6 +387,67 @@ def diagnose(device: BtDevice | None = None) -> list[tuple[str, str]]:
             out.append(("warn", f"枚举音频端点失败：{exc}"))
 
     return out
+
+
+def radio_address(device: BtDevice) -> str | None:
+    """Which local radio holds this device's pairing (for diagnostics)."""
+    try:
+        import subprocess
+        out = subprocess.run(
+            ["reg", "query",
+             rf"HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\{device.mac.replace(':', '').lower()}"],
+            capture_output=True, text=True, timeout=10).stdout
+        for line in out.splitlines():
+            line = line.strip()
+            if line.lower().startswith("servicesfor"):
+                return line[len("ServicesFor"):].upper()
+    except Exception:
+        pass
+    return None
+
+
+def _delete_pairing_key(mac: str) -> tuple[bool, str]:
+    """Recursively delete the registry pairing record (needs admin)."""
+    import winreg
+
+    base = r"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices"
+    path = f"{base}\\{mac.replace(':', '').lower()}"
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0,
+                            winreg.KEY_READ | winreg.KEY_WRITE) as key:
+            while True:
+                try:
+                    child = winreg.EnumKey(key, 0)
+                except OSError:
+                    break
+                winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, f"{path}\\{child}")
+        winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, path)
+        return True, "已删除配对记录（注册表）"
+    except FileNotFoundError:
+        return True, "本来就没有配对记录"
+    except PermissionError:
+        return False, "需要管理员权限才能删除"
+    except OSError as exc:
+        return False, f"删除失败：{exc}"
+
+
+def remove_pairing(device: BtDevice) -> tuple[bool, str]:
+    """Force-remove a pairing, including ones bound to a missing radio.
+
+    ``BluetoothRemoveDevice`` only knows about the *current* radio, so a
+    device paired to an adapter that is no longer present returns 1168 and
+    Settings can neither connect nor delete it.  That is the case where we
+    fall back to removing the registry record.
+    """
+    addr = _BT_ADDR()
+    addr.ullLong = device.address
+    rc = bth.BluetoothRemoveDevice(ctypes.byref(addr))
+    if rc == 0:
+        return True, f"已解除 {device.name} 的配对"
+    if rc == 1168:
+        ok, msg = _delete_pairing_key(device.mac)
+        return ok, f"{device.name}：{msg}"
+    return False, f"{device.name}：{_err(rc)}"
 
 
 def open_settings() -> None:

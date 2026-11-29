@@ -16,3 +16,6 @@ configs/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# registry exports can contain Bluetooth link keys
+*.reg

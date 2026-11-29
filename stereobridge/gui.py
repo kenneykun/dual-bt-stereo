@@ -649,6 +649,13 @@ class BluetoothWindow(ctk.CTkToplevel):
         ctk.CTkButton(bar, text="诊断原因", width=110, height=34, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._diagnose).pack(side="left")
+        self.btn_unpair = ctk.CTkButton(bar, text="解除配对", width=100, height=34,
+                                        corner_radius=10, font=F(13),
+                                        fg_color="#3a2226", hover_color="#4d2b31",
+                                        text_color="#e8a0a8",
+                                        command=self._unpair)
+        self.btn_unpair.pack(side="left", padx=8)
+        self._unpair_armed = False
         ctk.CTkButton(bar, text="刷新", width=80, height=34, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self.refresh).pack(side="right")
@@ -752,6 +759,32 @@ class BluetoothWindow(ctk.CTkToplevel):
             pass
         try:
             self.after(200, self._poll)
+        except Exception:
+            pass
+
+    def _unpair(self) -> None:
+        """Two-step: the first click arms it, the second really removes it."""
+        dev = self._current()
+        if dev is None:
+            return
+        if not self._unpair_armed:
+            self._unpair_armed = True
+            self.btn_unpair.configure(text="再点一次确认")
+            self._diag_clear()
+            self._diag_line("warn", f"再点一次就会解除 {dev.name} 的配对。"
+                                    f"之后需要在系统蓝牙设置里重新配对。")
+            self.after(6000, self._unpair_reset)
+            return
+        self._unpair_reset()
+        ok, msg = bt_mod.remove_pairing(dev)
+        self._diag_clear()
+        self._diag_line("ok" if ok else "bad", msg)
+        self.refresh()
+
+    def _unpair_reset(self) -> None:
+        self._unpair_armed = False
+        try:
+            self.btn_unpair.configure(text="解除配对")
         except Exception:
             pass
 
