@@ -36,7 +36,7 @@ class Wizard(ctk.CTkToplevel):
         ("监听源", "让声音先流进一个本地输出，程序才能抓到"),
         ("两只音箱", "指定哪只是左、哪只是右"),
         ("试音校准", "确认两边都出声，并把响度调平"),
-        ("延迟校准", "跟着节拍敲几下，量出两只音箱的延迟差"),
+        ("延迟校准", "听齐两只音箱：手动调，也可以让自动估算给个起点"),
         ("完成", "就绪"),
     ]
 
@@ -357,8 +357,15 @@ class Wizard(ctk.CTkToplevel):
                       hover_color=LINE, text_color=TEXT,
                       command=self._swap).pack(anchor="w", padx=24, pady=(14, 0))
 
-    # -- latency calibration ---------------------------------------------
+    # -- 延迟校准 --------------------------------------------------------
     def _lat_abort(self) -> None:
+        was_running = getattr(self, "_loop_mode", None) is not None
+        self._stop_loop()
+        if was_running:
+            # the 4-beat track keeps draining into a muted sink; restore after
+            self.after(5600, self._unmute_all)
+        else:
+            self._unmute_all()
         if getattr(self, "_lat_busy", False):
             self._lat_busy = False
             try:
@@ -368,52 +375,201 @@ class Wizard(ctk.CTkToplevel):
             except Exception:
                 pass
 
+    def _align_value(self) -> float:
+        s = self.app.cfg.sinks
+        return float((s[1].delay_ms or 0) - (s[0].delay_ms or 0))
+
+    def _align_text(self, v: float) -> str:
+        if abs(v) < 0.5:
+            return "已对齐"
+        return f"B 晚 {v:.0f} ms" if v > 0 else f"A 晚 {-v:.0f} ms"
+
     def _s_latency(self, parent) -> None:
         self._taps = []
         self._t0 = None
         self._track_done = True
         self._lat_results = {}
+        self._lat_busy = False
+        self._lat_error = ""
+        self._loop_mode = None
+        self._loop_stop = threading.Event()
+        self._loop_thread = None
         self._flash_until = 0.0
         self._flash_k = -99
         self._tap_count = 0
 
-        self._text(parent, "拍点会从左边滑到竖线，滑到线的那一刻就是一拍。跟着它敲空格，或点下面的按钮。",
-                   13, TEXT, "normal", (22, 4))
-        self._text(parent, "先量左声道再量右声道。人的反应偏差两轮相同，相减抵消，剩下的才是两只音箱的真实差值。",
-                   11, MUTED, "normal", (0, 10))
+        self._text(parent, "先听，再调。拍点滑到竖线的那一刻，应该正好听到「嗒」。"
+                           "对不上就拖「画面延迟」，直到眼睛和耳朵一致。",
+                   13, TEXT, "normal", (20, 3))
+        self._text(parent, "两只音箱同时响时，没对齐会听到「嗒嗒」两声。"
+                           "拖「左右对齐」直到合成一声——不需要敲击。",
+                   11, MUTED, "normal", (0, 8))
 
-        self._lane = tk.Canvas(parent, width=640, height=92, bg=CARD,
+        self._lane = tk.Canvas(parent, width=640, height=84, bg=CARD,
                                highlightthickness=0)
-        self._lane.pack(padx=24, pady=(0, 6))
-        self._lane_ready_text = "点「开始校准」后，拍点会出现在这里"
+        self._lane.pack(padx=24, pady=(0, 4))
 
-        self._lat_status = ctk.CTkLabel(parent, text="准备好了就点开始",
-                                        font=F(13, "bold"), text_color=MUTED,
+        self._lat_status = ctk.CTkLabel(parent, text="点「单箱节拍」开始",
+                                        font=F(12, "bold"), text_color=MUTED,
                                         justify="left", anchor="w")
-        self._lat_status.pack(anchor="w", padx=24, pady=(2, 6))
+        self._lat_status.pack(anchor="w", padx=24, pady=(0, 4))
 
-        self._tap_btn = ctk.CTkButton(
-            parent, text="开始校准", height=46, corner_radius=12,
-            font=F(15, "bold"), fg_color=ACCENT, hover_color=ACCENT_H,
-            command=self._lat_tap_or_start)
-        self._tap_btn.pack(fill="x", padx=24, pady=(0, 8))
+        btns = ctk.CTkFrame(parent, fg_color="transparent")
+        btns.pack(fill="x", padx=24, pady=(0, 6))
+        self.btn_single = ctk.CTkButton(
+            btns, text="▶ 单箱节拍", width=116, height=34, corner_radius=10,
+            font=F(13), fg_color=ACCENT, hover_color=ACCENT_H,
+            command=lambda: self._toggle_loop("single"))
+        self.btn_single.pack(side="left")
+        self.btn_dual = ctk.CTkButton(
+            btns, text="▶ 双箱同步", width=116, height=34, corner_radius=10,
+            font=F(13), fg_color=ACCENT, hover_color=ACCENT_H,
+            command=lambda: self._toggle_loop("dual"))
+        self.btn_dual.pack(side="left", padx=8)
+        self.btn_auto = ctk.CTkButton(
+            btns, text="自动估算", width=96, height=34, corner_radius=10,
+            font=F(12), fg_color=CARD_HI, hover_color=LINE, text_color=TEXT,
+            command=self._lat_go)
+        self.btn_auto.pack(side="left")
 
-        self._lat_a = ctk.CTkLabel(parent, text="左 A： —", font=F(12),
-                                   text_color=MUTED, anchor="w")
-        self._lat_a.pack(anchor="w", padx=24)
-        self._lat_b = ctk.CTkLabel(parent, text="右 B： —", font=F(12),
-                                   text_color=MUTED, anchor="w")
-        self._lat_b.pack(anchor="w", padx=24)
+        # 画面延迟
+        r1 = ctk.CTkFrame(parent, fg_color="transparent")
+        r1.pack(fill="x", padx=24, pady=(4, 0))
+        ctk.CTkLabel(r1, text="画面延迟", font=F(12), text_color=MUTED,
+                     width=64, anchor="w").pack(side="left")
+        self.vis_lbl = ctk.CTkLabel(r1, text="", font=F(12, "bold"),
+                                    text_color=TEXT, width=88, anchor="e")
+        self.vis_lbl.pack(side="right")
+        self.vis_var = ctk.DoubleVar(value=self.app.cfg.visual_delay_ms)
+        ctk.CTkSlider(r1, from_=0, to=400, variable=self.vis_var,
+                      command=self._vis_changed, height=16, corner_radius=8,
+                      button_color=ACCENT, button_hover_color=ACCENT_H,
+                      progress_color=ACCENT, fg_color=CARD_HI
+                      ).pack(side="left", fill="x", expand=True, padx=10)
+        self.vis_lbl.configure(text=f"{self.app.cfg.visual_delay_ms:.0f} ms")
+
+        # 左右对齐
+        r2 = ctk.CTkFrame(parent, fg_color="transparent")
+        r2.pack(fill="x", padx=24, pady=(4, 0))
+        ctk.CTkLabel(r2, text="左右对齐", font=F(12), text_color=MUTED,
+                     width=64, anchor="w").pack(side="left")
+        self.al_lbl = ctk.CTkLabel(r2, text="", font=F(12, "bold"),
+                                   text_color=TEXT, width=88, anchor="e")
+        self.al_lbl.pack(side="right")
+        self.al_var = ctk.DoubleVar(value=self._align_value())
+        ctk.CTkSlider(r2, from_=-200, to=200, variable=self.al_var,
+                      command=self._align_changed, height=16, corner_radius=8,
+                      button_color=ACCENT, button_hover_color=ACCENT_H,
+                      progress_color=ACCENT, fg_color=CARD_HI
+                      ).pack(side="left", fill="x", expand=True, padx=10)
+        self.al_lbl.configure(text=self._align_text(self._align_value()))
+
         self._lat_verdict = ctk.CTkLabel(parent, text="", font=F(12, "bold"),
                                          text_color=OK, justify="left", anchor="w",
                                          wraplength=640)
-        self._lat_verdict.pack(anchor="w", padx=24, pady=(6, 0))
+        self._lat_verdict.pack(anchor="w", padx=24, pady=(4, 0))
 
         self.bind("<space>", self._lat_tap)
         self.focus_force()
         self._lane_tick()
 
-    # -- visual metronome ------------------------------------------------
+    # -- 滑块 ------------------------------------------------------------
+    def _vis_changed(self, v) -> None:
+        ms = round(float(v))
+        self.app.cfg.visual_delay_ms = float(ms)
+        try:
+            self.vis_lbl.configure(text=f"{ms:.0f} ms")
+        except Exception:
+            pass
+
+    def _align_changed(self, v) -> None:
+        ms = round(float(v))
+        a, b = self.app.cfg.sinks[0], self.app.cfg.sinks[1]
+        a.delay_ms = float(max(0.0, -ms))
+        b.delay_ms = float(max(0.0, ms))
+        self.app.cfg.auto_delay = False
+        try:
+            self.al_lbl.configure(text=self._align_text(ms))
+        except Exception:
+            pass
+        self.app.push()
+
+    # -- 持续试听 --------------------------------------------------------
+    def _toggle_loop(self, mode: str) -> None:
+        if self._loop_mode == mode:
+            self._stop_loop()
+            return
+        self._stop_loop(mute=False)
+        cfg = self.app.cfg
+        if not cfg.tap_device_id:
+            self._err.set("先选监听源")
+            return
+        if not (self.app.bridge and self.app.bridge.running):
+            self._lat_status.configure(text="正在启动音频桥…", text_color=MUTED)
+            self.app.start()
+        # single: 只留 A；dual: 两只都响
+        for i, s in enumerate(cfg.sinks):
+            s.mute = (mode == "single" and i != 0)
+        self.app.push()
+        self._loop_mode = mode
+        self._loop_stop = threading.Event()
+        self._loop_thread = threading.Thread(target=self._loop_worker,
+                                             args=(mode,), daemon=True)
+        self._loop_thread.start()
+        self.btn_single.configure(fg_color=ACCENT_H if mode == "single" else CARD_HI)
+        self.btn_dual.configure(fg_color=ACCENT_H if mode == "dual" else CARD_HI)
+        self._lat_status.configure(
+            text="单箱节拍：现在调「画面延迟」" if mode == "single"
+            else "双箱同步：现在调「左右对齐」", text_color=WARN)
+
+    def _unmute_all(self) -> None:
+        try:
+            for s in self.app.cfg.sinks:
+                s.mute = False
+            self.app.push()
+        except Exception:
+            pass
+
+    def _stop_loop(self, mute: bool = True) -> None:
+        ev = getattr(self, "_loop_stop", None)
+        if ev is not None:
+            ev.set()
+        # play_click_track blocks for the whole track; silence the tail now
+        # instead of letting it finish audibly
+        if mute:
+            try:
+                for s in self.app.cfg.sinks:
+                    s.mute = True
+                self.app.push()
+            except Exception:
+                pass
+        self._loop_mode = None
+        try:
+            self.btn_single.configure(fg_color=ACCENT)
+            self.btn_dual.configure(fg_color=ACCENT)
+            if getattr(self, "_lat_status", None) is not None:
+                self._lat_status.configure(text="已停止", text_color=MUTED)
+        except Exception:
+            pass
+
+    def _loop_worker(self, mode: str) -> None:
+        """Keep feeding a long click train so the user can adjust while it plays."""
+        devices.com_init()
+        try:
+            while not self._loop_stop.is_set():
+                devices.play_click_track(self.app.cfg.tap_device_id,
+                                         beats=4, interval=INTERVAL,
+                                         on_anchor=self._lat_anchor,
+                                         lead_in=LEAD_IN)
+        except Exception as exc:
+            self._lat_error = str(exc)
+        finally:
+            devices.com_uninit()
+
+    def _lat_anchor(self, t: float) -> None:
+        self._t0 = t + LEAD_IN
+
+    # -- 看板 ------------------------------------------------------------
     def _lane_tick(self) -> None:
         try:
             if not self._lane.winfo_exists() or self.step != 4:
@@ -429,53 +585,50 @@ class Wizard(ctk.CTkToplevel):
     def _lane_draw(self) -> None:
         c = self._lane
         c.delete("all")
-        w, h = 640, 92
-        ty = 58
+        w, h = 640, 84
+        ty = 54
         tx = 452
         c.create_line(16, ty, w - 16, ty, fill=LINE, width=2)
-        c.create_line(tx, ty - 26, tx, ty + 26, fill=MUTED, width=2)
+        c.create_line(tx, ty - 24, tx, ty + 24, fill=MUTED, width=2)
 
         now = time.perf_counter()
         t0 = self._t0
-        running = t0 is not None and not self._track_done
+        if t0 is None:
+            c.create_text(w // 2, ty - 20, fill=MUTED, font=(FAMILY, 11),
+                          text="点「单箱节拍」或「双箱同步」开始")
+            return
 
-        if running:
-            k_now = int((now - t0) // INTERVAL)
-            if k_now != self._flash_k and k_now >= 0:
-                self._flash_k = k_now
-                self._flash_until = now + 0.14
-            for k in range(BEATS + 1):
-                dt = (t0 + k * INTERVAL) - now
-                if dt > LEAD or dt < -0.22:
-                    continue
-                x = tx - (dt / LEAD) * (tx - 20)
-                near = max(0.0, 1.0 - abs(dt) / 0.3)
-                r = 8 + 4 * near
-                past = dt < 0
-                c.create_oval(x - r, ty - r, x + r, ty + r,
-                              fill=CARD_HI if past else ACCENT,
-                              outline=LINE if past else ACCENT_H, width=2)
-            if now < self._flash_until:
-                c.create_oval(tx - 20, ty - 20, tx + 20, ty + 20,
-                              outline=OK, width=3)
-            c.create_text(24, 18, anchor="w",
-                          text=f"已敲 {self._tap_count} / {BEATS}",
-                          fill=OK if self._tap_count else MUTED,
-                          font=(FAMILY, 11, "bold"))
-        else:
-            c.create_text(w // 2, ty - 24, text=self._lane_ready_text,
-                          fill=MUTED, font=(FAMILY, 11))
+        # 拍点的视觉时刻 = 音频调度时刻 + 画面延迟（补偿音频链路延迟）
+        shift = (self.app.cfg.visual_delay_ms or 0.0) / 1000.0
+        span = 0.0
+        for k in range(0, 200):
+            bt = t0 + k * INTERVAL + shift
+            dt = bt - now
+            if dt < -0.25:
+                continue
+            if dt > LEAD:
+                break
+            x = tx - (dt / LEAD) * (tx - 20)
+            near = max(0.0, 1.0 - abs(dt) / 0.3)
+            past = dt < 0
+            r = 8 + 4 * near
+            c.create_oval(x - r, ty - r, x + r, ty + r,
+                          fill=CARD_HI if past else ACCENT,
+                          outline=LINE if past else ACCENT_H, width=2)
+            span += 1
+            if span > 3:
+                break
 
-    # button doubles as "start" and as the tap pad
-    def _lat_tap_or_start(self) -> None:
-        if self._lat_active_ready():
-            self._lat_tap()
-        else:
-            self._lat_go()
+        if self._loop_mode == "dual":
+            c.create_text(24, 18, anchor="w", fill=MUTED, font=(FAMILY, 10),
+                          text="双箱同步中")
 
-    def _lat_active_ready(self) -> bool:
-        return (self._lat_busy and self._t0 is not None
-                and not self._track_done)
+    # -- 自动估算（可选，给个起点） ---------------------------------------
+    def _lat_tap(self, event=None) -> None:
+        if self._t0 is None or self._track_done:
+            return
+        self._taps.append(time.perf_counter())
+        self._tap_count = len(self._taps)
 
     def _lat_go(self) -> None:
         if self._lat_busy:
@@ -485,13 +638,16 @@ class Wizard(ctk.CTkToplevel):
             self._err.set("先选好监听源和两只音箱")
             return
         self._err.set("")
+        self._stop_loop()
         self._lat_busy = True
+        self._taps = []
+        self._lat_results = {}
+        self._lat_verdict.configure(text="")
         if not (self.app.bridge and self.app.bridge.running):
-            self._lat_status.configure(text="正在启动音频桥…", text_color=MUTED)
             self.app.start()
             self.after(2600, lambda: self._lat_begin(0))
         else:
-            self._lat_begin(0)
+            self.after(300, lambda: self._lat_begin(0))
 
     def _lat_begin(self, idx: int) -> None:
         cfg = self.app.cfg
@@ -503,21 +659,17 @@ class Wizard(ctk.CTkToplevel):
         self._taps = []
         self._t0 = None
         self._track_done = False
-        self._lat_error = ""
         self._tap_count = 0
-        self._flash_k = -99
-        self._flash_until = 0.0
         side = "左 A" if idx == 0 else "右 B"
-        self._lat_status.configure(text=f"{side} 正在打拍子 —— 跟着敲！",
+        self._lat_status.configure(text=f"{side} 正在打拍子 —— 跟着敲空格",
                                    text_color=WARN)
-        self._tap_btn.configure(text="敲这里（或按空格）", fg_color=ACCENT_H)
 
         tap_id = cfg.tap_device_id
 
         def worker() -> None:
             devices.com_init()
             try:
-                devices.play_click_track(tap_id, BEATS, INTERVAL,
+                devices.play_click_track(tap_id, 6, INTERVAL,
                                          on_anchor=self._lat_anchor,
                                          lead_in=LEAD_IN)
             except Exception as exc:
@@ -529,29 +681,15 @@ class Wizard(ctk.CTkToplevel):
         threading.Thread(target=worker, daemon=True).start()
         self.after(150, self._lat_wait)
 
-    def _lat_anchor(self, t: float) -> None:
-        self._t0 = t + LEAD_IN
-
-    def _lat_tap(self, event=None) -> None:
-        if self._t0 is None or self._track_done:
-            return
-        self._taps.append(time.perf_counter())
-        self._tap_count = len(self._taps)
-
     def _lat_wait(self) -> None:
         if not self._track_done:
             self.after(120, self._lat_wait)
             return
-        res = self._lat_stats()
+        res = latency.estimate_offset(self._taps, self._t0, INTERVAL, 6)
         if res is None:
             self._lat_fail()
             return
-        mean, sd, n = res
         self._lat_results[self._lat_active] = res
-        label = self._lat_a if self._lat_active == 0 else self._lat_b
-        name = "左 A" if self._lat_active == 0 else "右 B"
-        label.configure(text=f"{name}： 约 {mean:.0f} ms   （{n} 次有效，抖动 ±{sd:.0f} ms）",
-                        text_color=TEXT)
         if self._lat_active == 0:
             self._lat_status.configure(text="左声道完成，稍等换右声道…",
                                        text_color=MUTED)
@@ -559,19 +697,16 @@ class Wizard(ctk.CTkToplevel):
         else:
             self._lat_apply()
 
-    def _lat_stats(self):
-        return latency.estimate_offset(self._taps, self._t0, INTERVAL, BEATS)
-
     def _lat_fail(self) -> None:
         self._lat_busy = False
         for s in self.app.cfg.sinks:
             s.mute = False
         self.app.push()
-        msg = "有效敲击太少，重来一次"
+        msg = "有效敲击太少，可以直接手动调，或者重来一次"
         if self._lat_error:
             msg = f"播放失败：{self._lat_error}"
-        self._lat_status.configure(text=msg, text_color=DANGER)
-        self._tap_btn.configure(text="重新校准", fg_color=ACCENT, hover_color=ACCENT_H)
+        self._lat_verdict.configure(text=msg, text_color=WARN)
+        self._lat_status.configure(text="自动估算未完成", text_color=MUTED)
 
     def _lat_apply(self) -> None:
         cfg = self.app.cfg
@@ -580,20 +715,27 @@ class Wizard(ctk.CTkToplevel):
         a = self._lat_results[0][0]
         b = self._lat_results[1][0]
         delay_a, delay_b, verdict = latency.alignment(a, b)
-        warn = ""
-        for i in (0, 1):
-            if abs(self._lat_results[i][0]) > 0.38 * INTERVAL * 1000.0:
-                warn = "\n（敲击落在拍点边界附近，结果可能不准，建议点「再校准一次」）"
         cfg.auto_delay = False
         cfg.sinks[0].delay_ms = delay_a
         cfg.sinks[1].delay_ms = delay_b
+        # 顺带把画面延迟预置成实测总延迟，作为手动微调的起点
+        guess = max(0.0, min(400.0, (a + b) / 2.0))
+        cfg.visual_delay_ms = round(guess)
         self.app.push()
-        self._lat_verdict.configure(text=verdict + warn,
-                                    text_color=WARN if warn else OK)
-        self._lat_status.configure(text="校准完成", text_color=OK)
-        self._lane_ready_text = "校准完成 · 想重测就点「再校准一次」"
-        self._tap_btn.configure(text="再校准一次", fg_color=CARD_HI,
-                                hover_color=LINE, text_color=TEXT)
+
+        try:
+            self.vis_var.set(cfg.visual_delay_ms)
+            self.vis_lbl.configure(text=f"{cfg.visual_delay_ms:.0f} ms")
+            self.al_var.set(self._align_value())
+            self.al_lbl.configure(text=self._align_text(self._align_value()))
+        except Exception:
+            pass
+
+        self._lat_verdict.configure(
+            text=f"{verdict}\n画面延迟已预置为 {cfg.visual_delay_ms:.0f} ms，"
+                 f"如果对不上再手动拖。", text_color=OK)
+        self._lat_status.configure(text="自动估算完成，可继续手动微调",
+                                   text_color=OK)
         self._lat_busy = False
 
     def _s_done(self, parent) -> None:

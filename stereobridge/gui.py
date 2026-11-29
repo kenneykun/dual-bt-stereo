@@ -212,7 +212,101 @@ class AdvancedWindow(ctk.CTkToplevel):
                                 "输入增益用于修正监听源的采集电平差异",
                      font=F(11), text_color=MUTED
                      ).grid(row=4, column=0, columnspan=3, sticky="w",
-                            padx=18, pady=(0, 16))
+                            padx=18, pady=(0, 10))
+
+        # -- 配置存档 ---------------------------------------------------
+        prof = ctk.CTkFrame(card, fg_color="transparent")
+        prof.grid(row=5, column=0, columnspan=3, sticky="ew", padx=18,
+                  pady=(0, 16))
+        ctk.CTkLabel(prof, text="配置存档", font=F(13), text_color=MUTED,
+                     width=64, anchor="w").pack(side="left")
+        self.profile_menu = ctk.CTkOptionMenu(
+            prof, values=["（无）"], width=180, height=32, font=F(12),
+            fg_color=CARD_HI, button_color=CARD_HI, button_hover_color=LINE,
+            dropdown_fg_color=CARD, text_color=TEXT)
+        self.profile_menu.pack(side="left", padx=(6, 10))
+        ctk.CTkButton(prof, text="保存为…", width=84, height=32, corner_radius=9,
+                      font=F(12), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self._save_profile
+                      ).pack(side="left")
+        ctk.CTkButton(prof, text="载入", width=64, height=32, corner_radius=9,
+                      font=F(12), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self._load_profile
+                      ).pack(side="left", padx=6)
+        ctk.CTkButton(prof, text="删除", width=64, height=32, corner_radius=9,
+                      font=F(12), fg_color="#3a2226", hover_color="#4d2b31",
+                      text_color="#e8a0a8", command=self._delete_profile
+                      ).pack(side="left")
+        self.profile_note = ctk.CTkLabel(card, text="", font=F(11),
+                                         text_color=MUTED, anchor="w",
+                                         justify="left", wraplength=680)
+        self.profile_note.grid(row=6, column=0, columnspan=3, sticky="w",
+                               padx=18, pady=(0, 12))
+        msg = getattr(self.app, "pending_note", "")
+        if msg:
+            self.profile_note.configure(text=msg, text_color=OK)
+            self.app.pending_note = ""
+        self._refresh_profiles()
+
+    def _refresh_profiles(self) -> None:
+        names = config.list_profiles()
+        try:
+            self.profile_menu.configure(values=names or ["（无）"])
+            if names and self.profile_menu.get() not in names:
+                self.profile_menu.set(names[0])
+            elif not names:
+                self.profile_menu.set("（无）")
+        except Exception:
+            pass
+
+    def _profile_name(self) -> str:
+        try:
+            name = self.profile_menu.get()
+        except Exception:
+            return ""
+        return "" if name == "（无）" else name
+
+    def _save_profile(self) -> None:
+        dlg = ctk.CTkInputDialog(text="给这套配置起个名字（例如：客厅双箱）：",
+                                 title="保存配置")
+        name = (dlg.get_input() or "").strip()
+        if not name:
+            return
+        try:
+            path = config.save_named(self.app.cfg, name)
+            self._refresh_profiles()
+            self.profile_menu.set(config.list_profiles() and name or name)
+            self.profile_note.configure(
+                text=f"已保存为「{name}」→ {path.name}", text_color=OK)
+        except Exception as exc:
+            self.profile_note.configure(text=f"保存失败：{exc}", text_color=DANGER)
+
+    def _load_profile(self) -> None:
+        name = self._profile_name()
+        if not name:
+            self.profile_note.configure(text="还没有可载入的配置",
+                                        text_color=WARN)
+            return
+        new = config.load_named(name)
+        if new is None:
+            self.profile_note.configure(text=f"读不到「{name}」", text_color=DANGER)
+            return
+        self.app.apply_config(new)
+        self.app.pending_note = f"已载入配置「{name}」"
+        # rebuilding the window from inside its own callback is fragile;
+        # let the event loop do it after this handler returns
+        self.after(80, self.app._refresh_advanced)
+
+    def _delete_profile(self) -> None:
+        name = self._profile_name()
+        if not name:
+            return
+        try:
+            (config.CONFIG_DIR / f"{name}.json").unlink(missing_ok=True)
+            self._refresh_profiles()
+            self.profile_note.configure(text=f"已删除「{name}」", text_color=WARN)
+        except Exception as exc:
+            self.profile_note.configure(text=f"删除失败：{exc}", text_color=DANGER)
 
     def _set_global(self, field: str, value) -> None:
         setattr(self.app.cfg, field, value)
@@ -1293,6 +1387,32 @@ class App(ctk.CTk):
             self.layout_win.lift()
             return
         self.layout_win = LayoutWindow(self)
+
+    def apply_config(self, new: config.BridgeConfig) -> None:
+        """Copy a loaded profile into the live config, in place.
+
+        Mutating in place matters: widget callbacks captured the old
+        SinkConfig objects, and the engine keeps references too.
+        """
+        import dataclasses
+        old = self.cfg
+        for f in dataclasses.fields(config.BridgeConfig):
+            if f.name == "sinks":
+                continue
+            setattr(old, f.name, getattr(new, f.name))
+        if len(old.sinks) == len(new.sinks):
+            for a, b in zip(old.sinks, new.sinks):
+                for f in dataclasses.fields(config.SinkConfig):
+                    setattr(a, f.name, getattr(b, f.name))
+        else:
+            old.sinks = new.sinks
+        try:
+            self.refresh_devices()
+            self.sync_chips()
+            self.sync_volumes()
+            self.push()
+        except Exception:
+            pass
 
     def open_bt(self) -> None:
         if self.bt_win is not None and self.bt_win.winfo_exists():
