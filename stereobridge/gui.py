@@ -354,10 +354,14 @@ class LayoutWindow(ctk.CTkToplevel):
                                  justify="left")
         self.info.pack(anchor="w", padx=18, pady=(8, 4))
 
-        ctk.CTkButton(right, text="删除这只音箱", height=32, corner_radius=10,
-                      font=F(12), fg_color="#3a2226", hover_color="#4d2b31",
-                      text_color="#e8a0a8", command=self._remove
-                      ).pack(fill="x", padx=18, pady=(6, 14))
+        self.btn_del = ctk.CTkButton(right, text="删除这只音箱", height=32,
+                                     corner_radius=10, font=F(12),
+                                     fg_color="#3a2226", hover_color="#4d2b31",
+                                     text_color="#e8a0a8", command=self._remove)
+        self.btn_del.pack(fill="x", padx=18, pady=(6, 4))
+        self.note = ctk.CTkLabel(right, text="", font=F(11), text_color=WARN,
+                                 wraplength=300, justify="left", anchor="w")
+        self.note.pack(fill="x", padx=18, pady=(0, 10))
 
         self._refresh_list()
         self._sync_editor()
@@ -520,7 +524,9 @@ class LayoutWindow(ctk.CTkToplevel):
 
     def _add(self) -> None:
         if len(self.app.cfg.sinks) >= 8:
+            self.note.configure(text="最多 8 路输出。")
             return
+        self.note.configure(text="")
         layout_mod.add_sink(self.app.cfg)
         self.sel = len(self.app.cfg.sinks) - 1
         layout_mod.apply(self.app.cfg)
@@ -531,7 +537,11 @@ class LayoutWindow(ctk.CTkToplevel):
 
     def _remove(self) -> None:
         if len(self.app.cfg.sinks) <= 2:
+            self.note.configure(
+                text="至少要保留两只音箱——想换掉就改选上面那台设备。\n"
+                     "此处只从布局移除，不会解绑 Windows 配对。")
             return
+        self.note.configure(text="")
         del self.app.cfg.sinks[self.sel]
         self.sel = max(0, self.sel - 1)
         layout_mod.apply(self.app.cfg)
