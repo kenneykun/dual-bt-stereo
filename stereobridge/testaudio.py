@@ -111,13 +111,14 @@ def click(sr: int = SR, ms: float = 45.0, amp: float = 0.5) -> np.ndarray:
 
 
 def render_click_track(beats: int, interval: float, sr: int = SR,
-                       amp: float = 0.55, accent_first: bool = True) -> np.ndarray:
-    total = int(sr * (interval * beats + 0.25))
+                       amp: float = 0.55, accent_first: bool = True,
+                       lead_in: float = 0.0) -> np.ndarray:
+    total = int(sr * (lead_in + interval * beats + 0.25))
     buf = np.zeros(total, dtype=np.float32)
     tick = click(sr, amp=amp)
     loud = click(sr, amp=amp * 1.35)
     for k in range(beats):
-        at = int(k * interval * sr)
+        at = int((lead_in + k * interval) * sr)
         sound = loud if (accent_first and k % 4 == 0) else tick
         take = min(len(sound), total - at)
         if take > 0:

@@ -1,4 +1,4 @@
-﻿"""Windows audio endpoint helpers.
+"""Windows audio endpoint helpers.
 
 IMPORTANT import order: pycaw/comtypes first (binds this thread to an STA
 apartment), then soundcard.  soundcard asks for MTA, gets
@@ -242,11 +242,13 @@ def play_tone(dev_id: str, freq: float = 660.0, seconds: float = 0.7,
 
 def render_click_track(beats: int = 8, interval: float = 0.6,
                        samplerate: int = 48000, freq: float = 1500.0,
-                       click_ms: float = 22.0, amp: float = 0.45):
+                       click_ms: float = 22.0, amp: float = 0.45,
+                       lead_in: float = 0.0):
     """Metronome buffer -- percussive woodblock ticks, every 4th accented."""
     from . import testaudio
 
-    return testaudio.render_click_track(beats, interval, samplerate, amp=0.55)
+    return testaudio.render_click_track(beats, interval, samplerate,
+                                       amp=0.55, lead_in=lead_in)
 
 
 def play_clip(dev_id: str, clip, samplerate: int = 48000) -> None:
@@ -259,7 +261,8 @@ def play_clip(dev_id: str, clip, samplerate: int = 48000) -> None:
 
 
 def play_click_track(dev_id: str, beats: int = 8, interval: float = 0.6,
-                     samplerate: int = 48000, on_anchor=None) -> None:
+                     samplerate: int = 48000, on_anchor=None,
+                     lead_in: float = 0.0) -> None:
     """Play the metronome; ``on_anchor(t0)`` fires as the first sample goes out.
 
     t0 (perf_counter) is the reference the caller correlates taps against.
@@ -269,7 +272,7 @@ def play_click_track(dev_id: str, beats: int = 8, interval: float = 0.6,
     """
     import time as _time
 
-    buf = render_click_track(beats, interval, samplerate)
+    buf = render_click_track(beats, interval, samplerate, lead_in=lead_in)
     with open_player(dev_id, samplerate, 400.0) as p:
         if on_anchor is not None:
             on_anchor(_time.perf_counter())

@@ -11,9 +11,10 @@ from . import config, devices, latency, testaudio
 from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
                     MUTED, OK, TEXT, WARN, center)
 
-BEATS = 8
-INTERVAL = 0.6          # 100 BPM
-LEAD = 0.55             # seconds a beat dot travels before hitting the line
+BEATS = 6
+INTERVAL = 1.0          # 60 BPM -- must stay above 2x the round-trip delay
+LEAD = 0.9              # seconds a beat dot travels before hitting the line
+LEAD_IN = 1.2           # count-in so the first beat is predictable
 
 
 def _tone_worker(dev_id: str, freq: float, seconds: float = 0.65) -> None:
@@ -521,7 +522,8 @@ class Wizard(ctk.CTkToplevel):
             devices.com_init()
             try:
                 devices.play_click_track(tap_id, BEATS, INTERVAL,
-                                         on_anchor=self._lat_anchor)
+                                         on_anchor=self._lat_anchor,
+                                         lead_in=LEAD_IN)
             except Exception as exc:
                 self._lat_error = str(exc)
             finally:
@@ -532,7 +534,7 @@ class Wizard(ctk.CTkToplevel):
         self.after(150, self._lat_wait)
 
     def _lat_anchor(self, t: float) -> None:
-        self._t0 = t
+        self._t0 = t + LEAD_IN
 
     def _lat_tap(self, event=None) -> None:
         if self._t0 is None or self._track_done:
@@ -582,11 +584,16 @@ class Wizard(ctk.CTkToplevel):
         a = self._lat_results[0][0]
         b = self._lat_results[1][0]
         delay_a, delay_b, verdict = latency.alignment(a, b)
+        warn = ""
+        for i in (0, 1):
+            if abs(self._lat_results[i][0]) > 0.38 * INTERVAL * 1000.0:
+                warn = "\n（敲击落在拍点边界附近，结果可能不准，建议点「再校准一次」）"
         cfg.auto_delay = False
         cfg.sinks[0].delay_ms = delay_a
         cfg.sinks[1].delay_ms = delay_b
         self.app.push()
-        self._lat_verdict.configure(text=verdict, text_color=OK)
+        self._lat_verdict.configure(text=verdict + warn,
+                                    text_color=WARN if warn else OK)
         self._lat_status.configure(text="校准完成", text_color=OK)
         self._lane_ready_text = "校准完成 · 想重测就点「再校准一次」"
         self._tap_btn.configure(text="再校准一次", fg_color=CARD_HI,
