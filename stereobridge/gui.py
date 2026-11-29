@@ -10,10 +10,12 @@ import atexit
 import math
 import time
 import tkinter as tk
+import threading
 import traceback
 
 import customtkinter as ctk
 
+from . import bt as bt_mod
 from . import config, devices, presets
 from . import layout as layout_mod
 from .engine import Bridge
@@ -604,6 +606,173 @@ class LayoutWindow(ctk.CTkToplevel):
         super().destroy()
 
 
+class BluetoothWindow(ctk.CTkToplevel):
+    """Paired Bluetooth devices: connect, disconnect, and explain failures."""
+
+    def __init__(self, app: "App"):
+        super().__init__(app)
+        self.app = app
+        self.title("蓝牙设备")
+        self.configure(fg_color=BG)
+        center(self, 760, 720)
+        self.transient(app)
+        self.after(120, self.lift)
+        self.devices: list = []
+        self.sel = 0
+        self._busy = False
+        self._result: tuple | None = None
+
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.pack(fill="x", padx=24, pady=(18, 6))
+        ctk.CTkLabel(head, text="蓝牙设备", font=F(20, "bold"),
+                     text_color=TEXT).pack(side="left")
+        self.lbl_status = ctk.CTkLabel(head, text="", font=F(12), text_color=MUTED)
+        self.lbl_status.pack(side="left", padx=12)
+
+        self.list_box = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14,
+                                               height=124)
+        self.list_box.pack(fill="x", padx=24, pady=(4, 10))
+
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=24)
+        self.btn_connect = ctk.CTkButton(bar, text="连接", width=100, height=34,
+                                         corner_radius=10, font=F(13),
+                                         fg_color=ACCENT, hover_color=ACCENT_H,
+                                         command=lambda: self._act("connect"))
+        self.btn_connect.pack(side="left")
+        self.btn_disconnect = ctk.CTkButton(bar, text="断开", width=100, height=34,
+                                            corner_radius=10, font=F(13),
+                                            fg_color=CARD_HI, hover_color=LINE,
+                                            text_color=TEXT,
+                                            command=lambda: self._act("disconnect"))
+        self.btn_disconnect.pack(side="left", padx=8)
+        ctk.CTkButton(bar, text="诊断原因", width=110, height=34, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self._diagnose).pack(side="left")
+        ctk.CTkButton(bar, text="刷新", width=80, height=34, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self.refresh).pack(side="right")
+        ctk.CTkButton(bar, text="系统蓝牙设置", width=120, height=34,
+                      corner_radius=10, font=F(13), fg_color=CARD_HI,
+                      hover_color=LINE, text_color=TEXT,
+                      command=bt_mod.open_settings).pack(side="right", padx=8)
+
+        ctk.CTkLabel(self, text="诊断", font=F(15, "bold"), text_color=TEXT
+                     ).pack(anchor="w", padx=24, pady=(14, 2))
+        self.diag = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14,
+                                           height=190)
+        self.diag.pack(fill="both", expand=True, padx=24, pady=(2, 18))
+
+        self.refresh()
+        self._poll()
+
+    # -- list ------------------------------------------------------------
+    def refresh(self) -> None:
+        try:
+            self.devices = bt_mod.list_devices()
+            n_radio = bt_mod.radios()
+            running, state = bt_mod.service_running("bthserv")
+            self.lbl_status.configure(
+                text=f"适配器 {n_radio} 个 · bthserv {state}",
+                text_color=OK if (n_radio and running) else WARN)
+        except Exception as exc:
+            self.lbl_status.configure(text=f"枚举失败：{exc}", text_color=DANGER)
+            self.devices = []
+
+        for w in self.list_box.winfo_children():
+            w.destroy()
+        if not self.devices:
+            ctk.CTkLabel(self.list_box,
+                         text="没有已配对的设备。\n先在「系统蓝牙设置」里配对，再回来连接。",
+                         font=F(12), text_color=MUTED, justify="left"
+                         ).pack(anchor="w", padx=12, pady=12)
+            return
+        self.sel = min(self.sel, len(self.devices) - 1)
+        for i, d in enumerate(self.devices):
+            dot = "●" if d.connected else "○"
+            text = f"{dot}  {d.name}    {d.mac}"
+            if not d.authenticated:
+                text += "   （未配对）"
+            ctk.CTkButton(
+                self.list_box, text=text, anchor="w", height=34, font=F(13),
+                corner_radius=8,
+                fg_color=ACCENT if i == self.sel else CARD_HI,
+                hover_color=ACCENT_H if i == self.sel else LINE,
+                text_color="#ffffff" if i == self.sel else
+                (MUTED if d.connected else TEXT),
+                command=lambda k=i: self._select(k)).pack(fill="x", pady=2, padx=4)
+
+    def _select(self, i: int) -> None:
+        self.sel = i
+        self.refresh()
+
+    # -- actions ---------------------------------------------------------
+    def _current(self):
+        if not self.devices:
+            return None
+        return self.devices[min(self.sel, len(self.devices) - 1)]
+
+    def _act(self, kind: str) -> None:
+        dev = self._current()
+        if dev is None or self._busy:
+            return
+        self._busy = True
+        self._result = None
+        for b in (self.btn_connect, self.btn_disconnect):
+            b.configure(state="disabled")
+        self._diag_clear()
+        self._diag_line("warn", f"正在{('连接' if kind == 'connect' else '断开')} "
+                                f"{dev.name} …")
+
+        def work():
+            try:
+                if kind == "connect":
+                    ok, log = bt_mod.connect(dev)
+                else:
+                    ok, log = bt_mod.disconnect(dev)
+                self._result = (ok, log)
+            except Exception as exc:
+                self._result = (False, [f"调用失败：{exc}"])
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _poll(self) -> None:
+        try:
+            if self._result is not None:
+                ok, log = self._result
+                self._result = None
+                self._busy = False
+                self.btn_connect.configure(state="normal")
+                self.btn_disconnect.configure(state="normal")
+                self._diag_clear()
+                for line in log:
+                    self._diag_line("ok" if ok else "bad", line)
+                self.refresh()
+        except Exception:
+            pass
+        try:
+            self.after(200, self._poll)
+        except Exception:
+            pass
+
+    def _diagnose(self) -> None:
+        dev = self._current()
+        self._diag_clear()
+        for level, text in bt_mod.diagnose(dev):
+            self._diag_line(level, text)
+
+    def _diag_clear(self) -> None:
+        for w in self.diag.winfo_children():
+            w.destroy()
+
+    def _diag_line(self, level: str, text: str) -> None:
+        colour = {"ok": OK, "warn": WARN, "bad": DANGER}.get(level, MUTED)
+        mark = {"ok": "✓", "warn": "!", "bad": "✕"}.get(level, "·")
+        ctk.CTkLabel(self.diag, text=f"{mark}  {text}", font=F(12),
+                     text_color=colour, justify="left", anchor="w",
+                     wraplength=640).pack(anchor="w", padx=10, pady=2)
+
+
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
@@ -618,6 +787,7 @@ class App(ctk.CTk):
         self._atexit_done = False
         self.advanced: AdvancedWindow | None = None
         self.layout_win: LayoutWindow | None = None
+        self.bt_win: BluetoothWindow | None = None
         self.wizard: object | None = None
         self.tray: Tray | None = None
         self._tray_notice = False
@@ -779,8 +949,14 @@ class App(ctk.CTk):
 
         ctk.CTkLabel(card, text="声音先进入监听源（会被静音），再由程序按声道分发",
                      font=F(11), text_color=MUTED
-                     ).grid(row=4, column=0, columnspan=3, sticky="w",
+                     ).grid(row=4, column=0, columnspan=2, sticky="w",
                             padx=20, pady=(2, 16))
+        ctk.CTkButton(card, text="蓝牙设备…", width=104, height=30,
+                      corner_radius=9, font=F(12), fg_color=CARD_HI,
+                      hover_color=LINE, text_color=TEXT,
+                      command=self.open_bt
+                      ).grid(row=4, column=2, sticky="e", padx=(0, 20),
+                             pady=(2, 16))
 
     def _device_row(self, parent, row: int, label: str, cmd) -> ctk.CTkOptionMenu:
         ctk.CTkLabel(parent, text=label, font=F(13), text_color=MUTED,
@@ -1084,6 +1260,12 @@ class App(ctk.CTk):
             self.layout_win.lift()
             return
         self.layout_win = LayoutWindow(self)
+
+    def open_bt(self) -> None:
+        if self.bt_win is not None and self.bt_win.winfo_exists():
+            self.bt_win.lift()
+            return
+        self.bt_win = BluetoothWindow(self)
 
     def open_wizard(self) -> None:
         from .wizard import Wizard
