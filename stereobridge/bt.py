@@ -239,23 +239,64 @@ def _fmt(label: str, rc: int) -> str:
         return f"{label}：本来就是这个状态"
     if rc == 1060:
         return f"{label}：这只设备没有该服务（忽略）"
+    if rc == 1168:
+        return f"{label}：本来就没连上"
     return f"{label}：{_err(rc)}"
 
 
-def connect(device: BtDevice, wait: float = 3.0) -> tuple[bool, list[str]]:
-    """Enable A2DP + AVRCP, then report what Windows actually says."""
+def audio_endpoint_active(device: BtDevice) -> bool:
+    """Is there an *active* audio endpoint for this device right now?
+
+    The Bluetooth layer can honestly report "connected" while the A2DP
+    channel is not up -- the endpoint then sits in state ``Unplugged`` and
+    no application can use the speaker.  This is the only check that
+    actually reflects "it can play sound".
+    """
+    try:
+        from . import devices as audio
+        key = device.name[:6]
+        return any(key and key in d.name for d in audio.list_render_devices())
+    except Exception:
+        return False
+
+
+def connect(device: BtDevice, wait: float = 4.0) -> tuple[bool, list[str]]:
+    """Bring up the audio path and verify it by looking for the endpoint.
+
+    Order matters: AVRCP has to be connected *first*.  Enabling A2DP on its
+    own returns success but leaves the endpoint Unplugged; once the control
+    channel is up, Windows negotiates A2DP properly and the endpoint goes
+    Active.  Learned the hard way on a device whose radio had been swapped.
+    """
     import time
 
     if not device.authenticated:
         return False, [f"{device.name} 还没配对 —— 先在系统设置里配对它"]
-    codes = _set_services(device, (A2DP_SINK, AVRCP), SERVICE_ENABLE)
-    log = [_fmt(label, rc) for label, rc in codes]
-    time.sleep(wait)
-    after = next((d for d in list_devices() if d.mac == device.mac), None)
-    connected = bool(after and after.connected)
-    log.append("系统报告：已连接" if connected
-               else "系统报告：仍未连接（可能不在范围内，或音箱没开机）")
-    return connected, log
+
+    log: list[str] = []
+    if audio_endpoint_active(device):
+        log.append("音频端点已经是活动状态")
+        return True, log
+
+    # start from a clean slate: a stale half-open A2DP link blocks re-negotiation
+    log += [_fmt(label, rc) for label, rc in
+            _set_services(device, (A2DP_SINK, AVRCP, HFP), SERVICE_DISABLE)]
+    time.sleep(1.5)
+
+    for svc, pause in ((AVRCP, 1.0), (A2DP_SINK, 1.5)):
+        log += [_fmt(label, rc) for label, rc in
+                _set_services(device, (svc,), SERVICE_ENABLE)]
+        time.sleep(pause)
+
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        if audio_endpoint_active(device):
+            log.append("音频端点已激活")
+            return True, log
+        time.sleep(0.5)
+
+    log.append("音频端点仍未出现 —— 试试把音箱关机再开机")
+    return False, log
 
 
 def disconnect(device: BtDevice, wait: float = 2.0) -> tuple[bool, list[str]]:
