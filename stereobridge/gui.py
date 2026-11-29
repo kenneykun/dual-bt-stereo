@@ -1,0 +1,1065 @@
+﻿"""Modern (CustomTkinter) control surface.
+
+Main window stays deliberately shallow: pick devices, pick a tone preset,
+set the two volumes, press start.  Everything fine-grained lives in a
+separate Advanced window so the daily screen never becomes a mixer desk.
+"""
+from __future__ import annotations
+
+import atexit
+import math
+import time
+import tkinter as tk
+import traceback
+
+import customtkinter as ctk
+
+from . import config, devices, presets
+from . import layout as layout_mod
+from .engine import Bridge
+
+# --------------------------------------------------------------------------
+# design tokens
+# --------------------------------------------------------------------------
+BG = "#0d0f13"
+CARD = "#161a21"
+CARD_HI = "#1f242e"
+LINE = "#2a303b"
+TEXT = "#e9edf3"
+MUTED = "#858e9e"
+ACCENT = "#3d7dfa"
+ACCENT_H = "#2f68d8"
+OK = "#2ecc71"
+WARN = "#f2b134"
+DANGER = "#e74c3c"
+
+FAMILY = "Microsoft YaHei UI"
+
+
+def F(size: int, weight: str = "normal") -> ctk.CTkFont:
+    return ctk.CTkFont(family=FAMILY, size=size, weight=weight)
+
+
+def center(win, w: int, h: int) -> None:
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    win.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 2 - 30)}")
+
+
+class SliderRow:
+    """label + slider + live value, on one grid line."""
+
+    def __init__(self, parent, row: int, label: str, lo: float, hi: float,
+                 value: float, fmt, on_change, step: float | None = None):
+        self.fmt = fmt
+        self.on_change = on_change
+        self.step = step
+        ctk.CTkLabel(parent, text=label, font=F(13), text_color=MUTED,
+                     width=64, anchor="w").grid(row=row, column=0, sticky="w", pady=6)
+        self.var = ctk.DoubleVar(value=value)
+        self.slider = ctk.CTkSlider(
+            parent, from_=lo, to=hi, variable=self.var, command=self._moved,
+            height=16, corner_radius=8, button_color=ACCENT,
+            button_hover_color=ACCENT_H, progress_color=ACCENT, fg_color=CARD_HI,
+            number_of_steps=0 if step is None else int((hi - lo) / step))
+        self.slider.grid(row=row, column=1, sticky="ew", padx=12, pady=6)
+        self.value = ctk.CTkLabel(parent, text=fmt(value), font=F(13, "bold"),
+                                  text_color=TEXT, width=88, anchor="e")
+        self.value.grid(row=row, column=2, sticky="e", pady=6)
+
+    def _moved(self, v):
+        self.value.configure(text=self.fmt(float(v)))
+        self.on_change(float(v))
+
+    def set(self, v: float) -> None:
+        self.var.set(v)
+        self.slider.set(v)
+        self.value.configure(text=self.fmt(float(v)))
+
+
+class AdvancedWindow(ctk.CTkToplevel):
+    def __init__(self, app: "App"):
+        super().__init__(app)
+        self.app = app
+        self.title("高级设置")
+        self.configure(fg_color=BG)
+        center(self, 1040, 850)
+        self.transient(app)
+        self.after(120, self.lift)
+
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.pack(fill="x", padx=24, pady=(20, 8))
+        ctk.CTkLabel(head, text="高级设置", font=F(20, "bold"),
+                     text_color=TEXT).pack(side="left")
+        ctk.CTkLabel(head, text="这里才是混音台；主界面日常用不着",
+                     font=F(12), text_color=MUTED).pack(side="left", padx=12)
+        ctk.CTkButton(head, text="恢复默认", width=96, height=32, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self._reset).pack(side="right")
+
+        body = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+        body.columnconfigure(0, weight=1, uniform="c")
+        body.columnconfigure(1, weight=1, uniform="c")
+
+        self.editors = [self._side(body, 0), self._side(body, 1)]
+        self._global(body)
+
+    # -- per side --------------------------------------------------------
+    def _side(self, parent, idx: int) -> dict:
+        cfg = self.app.cfg.sinks[idx]
+        card = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=16)
+        card.grid(row=0, column=idx, sticky="new", padx=6, pady=6)
+        card.columnconfigure(1, weight=1)
+
+        title = "左声道" if idx == 0 else "右声道"
+        ctk.CTkLabel(card, text=title, font=F(15, "bold"),
+                     text_color=TEXT).grid(row=0, column=0, columnspan=3,
+                                           sticky="w", padx=18, pady=(16, 2))
+        self._name_lbl = ctk.CTkLabel(
+            card, text=self.app.cfg.sinks[idx].device_name or "未选择",
+            font=F(12), text_color=MUTED)
+        self._name_lbl.grid(row=1, column=0, columnspan=3, sticky="w", padx=18)
+
+        rows: dict = {}
+        r = 2
+
+        def push(_=None):
+            self.app.push()
+
+        def manual_delay(v):
+            # touching the delay slider means the user takes manual control
+            cfg.auto_delay = False
+            self.app.cfg.auto_delay = False
+            cfg.delay_ms = round(v, 0)
+            push()
+
+        rows["gain"] = SliderRow(card, r, "音量", -40, 12, cfg.gain_db,
+                                 lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "gain_db", round(v, 2)), push()), 0.5)
+        r += 1
+        rows["delay"] = SliderRow(card, r, "延迟", 0, 500, cfg.delay_ms,
+                                  lambda v: f"{v:.0f} ms", manual_delay, 1)
+        r += 1
+        rows["target"] = SliderRow(card, r, "缓冲", 40, 400, cfg.target_ms,
+                                   lambda v: f"{v:.0f} ms", lambda v: (setattr(cfg, "target_ms", round(v, 0)), push()), 10)
+        r += 1
+        rows["hpf"] = SliderRow(card, r, "高通", 0, 300, cfg.hpf_hz,
+                                lambda v: ("关" if v < 15 else f"{v:.0f} Hz"),
+                                lambda v: (setattr(cfg, "hpf_hz", round(v, 0)), push(), self._mark_custom(idx)), 1)
+        r += 1
+        rows["low"] = SliderRow(card, r, "低音", -12, 12, cfg.low_db,
+                                lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "low_db", round(v, 2)), push(), self._mark_custom(idx)), 0.5)
+        r += 1
+        rows["mid"] = SliderRow(card, r, "中音", -12, 12, cfg.mid_db,
+                                lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "mid_db", round(v, 2)), push(), self._mark_custom(idx)), 0.5)
+        r += 1
+        rows["high"] = SliderRow(card, r, "高音", -12, 12, cfg.high_db,
+                                 lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "high_db", round(v, 2)), push(), self._mark_custom(idx)), 0.5)
+        r += 1
+
+        switches = ctk.CTkFrame(card, fg_color="transparent")
+        switches.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(10, 6))
+        rows["mute"] = ctk.BooleanVar(value=cfg.mute)
+        rows["invert"] = ctk.BooleanVar(value=cfg.invert)
+        ctk.CTkSwitch(switches, text="静音", variable=rows["mute"], font=F(13),
+                      progress_color=ACCENT, width=90,
+                      command=lambda: (setattr(cfg, "mute", bool(rows["mute"].get())), push())
+                      ).pack(side="left", padx=(0, 20))
+        ctk.CTkSwitch(switches, text="反相", variable=rows["invert"], font=F(13),
+                      progress_color=ACCENT, width=90,
+                      command=lambda: (setattr(cfg, "invert", bool(rows["invert"].get())), push())
+                      ).pack(side="left")
+        r += 1
+
+        rows["status"] = ctk.CTkLabel(card, text="未启动", font=F(12),
+                                      text_color=MUTED, justify="left")
+        rows["status"].grid(row=r, column=0, columnspan=3, sticky="w",
+                            padx=18, pady=(6, 16))
+        return {"card": card, "rows": rows, "index": idx}
+
+    def _mark_custom(self, idx: int) -> None:
+        self.app.cfg.sinks[idx].preset = "custom"
+        self.app.sync_chips()
+
+    # -- global ----------------------------------------------------------
+    def _global(self, parent) -> None:
+        card = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=16)
+        card.grid(row=1, column=0, columnspan=2, sticky="ew", padx=6, pady=6)
+        card.columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(card, text="全局", font=F(15, "bold"), text_color=TEXT
+                     ).grid(row=0, column=0, columnspan=3, sticky="w",
+                            padx=18, pady=(16, 8))
+
+        g = self.app.cfg
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.grid(row=1, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 6))
+
+        ctk.CTkLabel(row, text="采样率", font=F(13), text_color=MUTED
+                     ).pack(side="left")
+        self.sr_menu = ctk.CTkOptionMenu(
+            row, values=["44100", "48000", "96000"], width=110, height=32,
+            font=F(13), fg_color=CARD_HI, button_color=CARD_HI,
+            button_hover_color=LINE, dropdown_fg_color=CARD,
+            text_color=TEXT,
+            command=lambda v: self._set_global("sample_rate", int(v)))
+        self.sr_menu.set(str(g.sample_rate))
+        self.sr_menu.pack(side="left", padx=(8, 26))
+
+        ctk.CTkLabel(row, text="块大小", font=F(13), text_color=MUTED
+                     ).pack(side="left")
+        self.blk_menu = ctk.CTkOptionMenu(
+            row, values=["240", "480", "960"], width=90, height=32,
+            font=F(13), fg_color=CARD_HI, button_color=CARD_HI,
+            button_hover_color=LINE, dropdown_fg_color=CARD,
+            text_color=TEXT,
+            command=lambda v: self._set_global("block_frames", int(v)))
+        self.blk_menu.set(str(g.block_frames))
+        self.blk_menu.pack(side="left", padx=(8, 0))
+
+        self.drift_row = SliderRow(
+            card, 2, "最大漂移", 0.05, 2.0, g.max_drift_pct,
+            lambda v: f"{v:.2f} %",
+            lambda v: self._set_global("max_drift_pct", round(v, 2)), 0.05)
+
+        self.trim_row = SliderRow(
+            card, 3, "输入增益", -24.0, 24.0, g.tap_trim_db,
+            lambda v: ("0 dB" if abs(v) < 0.05 else f"{v:+.1f} dB"),
+            lambda v: self._set_global("tap_trim_db", round(v, 1)), 0.5)
+
+        ctk.CTkLabel(card, text="漂移补偿上限越大越不容易断音，但变调越明显；"
+                                "输入增益用于修正监听源的采集电平差异",
+                     font=F(11), text_color=MUTED
+                     ).grid(row=4, column=0, columnspan=3, sticky="w",
+                            padx=18, pady=(0, 16))
+
+    def _set_global(self, field: str, value) -> None:
+        setattr(self.app.cfg, field, value)
+        self.app.push()
+
+    def _reset(self) -> None:
+        for i in (0, 1):
+            s = self.app.cfg.sinks[i]
+            s.gain_db = 0.0
+            s.delay_ms = 0.0
+            s.target_ms = 120.0
+            s.mute = False
+            s.invert = False
+            presets.apply(s, "flat")
+        self.app.cfg.max_drift_pct = 0.6
+        for ed in self.editors:
+            rows = ed["rows"]
+            s = self.app.cfg.sinks[ed["index"]]
+            rows["gain"].set(s.gain_db)
+            rows["delay"].set(s.delay_ms)
+            rows["target"].set(s.target_ms)
+            rows["hpf"].set(s.hpf_hz)
+            rows["low"].set(s.low_db)
+            rows["mid"].set(s.mid_db)
+            rows["high"].set(s.high_db)
+            rows["mute"].set(False)
+            rows["invert"].set(False)
+        self.drift_row.set(0.6)
+        self.app.sync_chips()
+        self.app.sync_volumes()
+        self.app.push()
+
+    def refresh_status(self, stats: dict | None) -> None:
+        for ed in self.editors:
+            idx = ed["index"]
+            lbl = ed["rows"]["status"]
+            if not stats:
+                lbl.configure(text="未启动", text_color=MUTED)
+                continue
+            s = stats["sinks"][idx]
+            if not s["connected"]:
+                lbl.configure(text="设备未连接，重试中…", text_color=DANGER)
+            else:
+                lbl.configure(
+                    text=f"缓冲 {s['fill_ms']:.0f} ms   ·   漂移 {s['ratio_ppm']:+.0f} ppm   ·   "
+                         f"欠载 {s['underruns']}   丢块 {s['skips']}",
+                    text_color=OK if s["underruns"] == 0 else WARN)
+
+
+class LayoutWindow(ctk.CTkToplevel):
+    """Drag speakers around a room; the app works out delays, levels and pans."""
+
+    CW, CH = 620, 500
+    MARGIN = 26
+
+    def __init__(self, app: "App"):
+        super().__init__(app)
+        self.app = app
+        self.title("声场布局")
+        self.configure(fg_color=BG)
+        center(self, 1120, 780)
+        self.transient(app)
+        self.after(120, self.lift)
+        self.sel = 0
+        self._drag: tuple[str, int] | None = None
+        self._closing = False
+
+        left = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16)
+        left.pack(side="left", fill="both", expand=True, padx=(20, 10), pady=20)
+        ctk.CTkLabel(left, text="房间", font=F(15, "bold"), text_color=TEXT
+                     ).pack(anchor="w", padx=18, pady=(14, 2))
+        ctk.CTkLabel(left, text="拖动音箱摆位，拖动十字标记设定听音点",
+                     font=F(11), text_color=MUTED).pack(anchor="w", padx=18)
+
+        self.canvas = tk.Canvas(left, width=self.CW, height=self.CH, bg=BG,
+                                highlightthickness=0, cursor="hand2")
+        self.canvas.pack(padx=14, pady=12)
+        self.canvas.bind("<Button-1>", self._press)
+        self.canvas.bind("<B1-Motion>", self._motion)
+        self.canvas.bind("<ButtonRelease-1>", self._release)
+
+        right = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16, width=380)
+        right.pack(side="left", fill="y", padx=(10, 20), pady=20)
+        right.pack_propagate(False)
+
+        ctk.CTkLabel(right, text="模式", font=F(15, "bold"), text_color=TEXT
+                     ).pack(anchor="w", padx=18, pady=(16, 4))
+        self.mode_menu = ctk.CTkOptionMenu(
+            right, values=[layout_mod.MODES[k] for k in layout_mod.MODES],
+            height=34, font=F(13), fg_color=CARD_HI, button_color=CARD_HI,
+            button_hover_color=LINE, dropdown_fg_color=CARD, text_color=TEXT,
+            command=self._mode_changed)
+        self.mode_menu.set(layout_mod.MODES[self.app.cfg.mode])
+        self.mode_menu.pack(fill="x", padx=18)
+
+        self.auto_delay = ctk.BooleanVar(value=self.app.cfg.auto_delay)
+        self.auto_level = ctk.BooleanVar(value=self.app.cfg.auto_level)
+        self.orbit = ctk.BooleanVar(value=self.app.cfg.orbit)
+        for text, var, slot in (("按距离自动对齐", self.auto_delay, self._toggles),
+                                ("距离远近音量补偿", self.auto_level, self._toggles),
+                                ("声源自动环绕", self.orbit, self._toggles)):
+            ctk.CTkSwitch(right, text=text, variable=var, font=F(12),
+                          progress_color=ACCENT, text_color=MUTED,
+                          command=slot).pack(anchor="w", padx=18, pady=4)
+
+        ctk.CTkLabel(right, text="音箱", font=F(15, "bold"), text_color=TEXT
+                     ).pack(anchor="w", padx=18, pady=(12, 2))
+        self.list_box = ctk.CTkScrollableFrame(right, fg_color="transparent",
+                                               height=170)
+        self.list_box.pack(fill="x", padx=10, pady=(0, 4))
+
+        ctk.CTkButton(right, text="＋ 添加音箱", height=34, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self._add).pack(fill="x", padx=18,
+                                                               pady=(4, 10))
+
+        ctk.CTkLabel(right, text="选中音箱", font=F(13, "bold"), text_color=TEXT
+                     ).pack(anchor="w", padx=18)
+        self.dev_menu = ctk.CTkOptionMenu(
+            right, values=["—"], height=34, font=F(12), fg_color=CARD_HI,
+            button_color=CARD_HI, button_hover_color=LINE,
+            dropdown_fg_color=CARD, text_color=TEXT, command=self._device_changed)
+        self.dev_menu.pack(fill="x", padx=18, pady=(4, 6))
+
+        row = ctk.CTkFrame(right, fg_color="transparent")
+        row.pack(fill="x", padx=18)
+        ctk.CTkLabel(row, text="角色", font=F(12), text_color=MUTED
+                     ).pack(side="left")
+        self.role_menu = ctk.CTkOptionMenu(
+            row, values=[layout_mod.ROLES[k] for k in layout_mod.ROLES],
+            width=110, height=30, font=F(12), fg_color=CARD_HI,
+            button_color=CARD_HI, button_hover_color=LINE,
+            dropdown_fg_color=CARD, text_color=TEXT, command=self._role_changed)
+        self.role_menu.pack(side="right")
+
+        self.info = ctk.CTkLabel(right, text="", font=F(11), text_color=MUTED,
+                                 justify="left")
+        self.info.pack(anchor="w", padx=18, pady=(8, 4))
+
+        ctk.CTkButton(right, text="删除这只音箱", height=32, corner_radius=10,
+                      font=F(12), fg_color="#3a2226", hover_color="#4d2b31",
+                      text_color="#e8a0a8", command=self._remove
+                      ).pack(fill="x", padx=18, pady=(6, 14))
+
+        self._refresh_list()
+        self._sync_editor()
+        self.redraw()
+        self._tick()
+
+    # -- coordinate helpers ---------------------------------------------
+    def _scale(self) -> float:
+        cfg = self.app.cfg
+        return min((self.CW - 2 * self.MARGIN) / max(cfg.room_w, 0.5),
+                   (self.CH - 2 * self.MARGIN) / max(cfg.room_h, 0.5))
+
+    def _to_px(self, x: float, y: float) -> tuple[float, float]:
+        s = self._scale()
+        return self.MARGIN + x * s, self.MARGIN + y * s
+
+    def _to_m(self, px: float, py: float) -> tuple[float, float]:
+        s = self._scale()
+        cfg = self.app.cfg
+        x = (px - self.MARGIN) / s
+        y = (py - self.MARGIN) / s
+        return (max(0.0, min(cfg.room_w, x)), max(0.0, min(cfg.room_h, y)))
+
+    # -- drawing ---------------------------------------------------------
+    def redraw(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        cfg = self.app.cfg
+        x0, y0 = self._to_px(0, 0)
+        x1, y1 = self._to_px(cfg.room_w, cfg.room_h)
+        c.create_rectangle(x0, y0, x1, y1, outline=LINE, width=2, fill="#101318")
+        c.create_text((x0 + x1) / 2, y0 - 10, text="前（屏幕/舞台）",
+                      fill=MUTED, font=(FAMILY, 10))
+        c.create_text((x0 + x1) / 2, y1 + 12, text="后",
+                      fill=MUTED, font=(FAMILY, 10))
+
+        lx, ly = self._to_px(cfg.listen_x, cfg.listen_y)
+        c.create_line(lx - 9, ly, lx + 9, ly, fill=WARN, width=2)
+        c.create_line(lx, ly - 9, lx, ly + 9, fill=WARN, width=2)
+        c.create_text(lx, ly + 20, text="听音点", fill=WARN, font=(FAMILY, 10))
+
+        if cfg.mode == "spatial":
+            self._draw_source()
+
+        for i, s in enumerate(cfg.sinks):
+            px, py = self._to_px(s.x, s.y)
+            r = 15 if i == self.sel else 13
+            colour = ACCENT if i == self.sel else CARD_HI
+            c.create_oval(px - r, py - r, px + r, py + r, fill=colour,
+                          outline=ACCENT_H if i == self.sel else LINE, width=2)
+            c.create_text(px, py, text=str(i + 1), fill="#ffffff",
+                          font=(FAMILY, 11, "bold"))
+            label = layout_mod.ROLES.get(s.role, s.role)
+            c.create_text(px, py - r - 9, text=label, fill=TEXT,
+                          font=(FAMILY, 10))
+
+    def _draw_source(self) -> None:
+        cfg = self.app.cfg
+        lx, ly = self._to_px(cfg.listen_x, cfg.listen_y)
+        s = self._scale()
+        a = math.radians(cfg.source_angle)
+        sx = lx + math.sin(a) * 0.9 * s
+        sy = ly - math.cos(a) * 0.9 * s
+        self.canvas.create_line(lx, ly, sx, sy, fill=ACCENT, width=2,
+                                dash=(6, 4))
+        self.canvas.create_oval(sx - 8, sy - 8, sx + 8, sy + 8,
+                                fill=ACCENT, outline="#ffffff", width=1)
+        self.canvas.create_text(sx, sy - 16, text="声源", fill=ACCENT,
+                                font=(FAMILY, 10, "bold"))
+
+    # -- interaction -----------------------------------------------------
+    def _hit(self, px, py):
+        cfg = self.app.cfg
+        for i, s in enumerate(cfg.sinks):
+            sx, sy = self._to_px(s.x, s.y)
+            if (px - sx) ** 2 + (py - sy) ** 2 <= 20 ** 2:
+                return ("sink", i)
+        if cfg.mode == "spatial":
+            lx, ly = self._to_px(cfg.listen_x, cfg.listen_y)
+            sc = self._scale()
+            a = math.radians(cfg.source_angle)
+            ax = lx + math.sin(a) * 0.9 * sc
+            ay = ly - math.cos(a) * 0.9 * sc
+            if (px - ax) ** 2 + (py - ay) ** 2 <= 18 ** 2:
+                return ("source", -1)
+        lx, ly = self._to_px(cfg.listen_x, cfg.listen_y)
+        if (px - lx) ** 2 + (py - ly) ** 2 <= 16 ** 2:
+            return ("listen", -1)
+        return None
+
+    def _press(self, e) -> None:
+        self._drag = self._hit(e.x, e.y)
+        if self._drag and self._drag[0] == "sink":
+            self.sel = self._drag[1]
+            self._refresh_list()
+            self._sync_editor()
+        self.redraw()
+
+    def _motion(self, e) -> None:
+        if not self._drag:
+            return
+        kind, idx = self._drag
+        cfg = self.app.cfg
+        x, y = self._to_m(e.x, e.y)
+        if kind == "sink":
+            cfg.sinks[idx].x, cfg.sinks[idx].y = round(x, 2), round(y, 2)
+        elif kind == "listen":
+            cfg.listen_x, cfg.listen_y = round(x, 2), round(y, 2)
+        else:
+            lx, ly = self._to_px(cfg.listen_x, cfg.listen_y)
+            cfg.source_angle = round(math.degrees(math.atan2(e.x - lx,
+                                                             ly - e.y)), 1)
+        layout_mod.apply(cfg)
+        self.app.push()
+        self.redraw()
+        self._sync_editor()
+
+    def _release(self, e) -> None:
+        self._drag = None
+
+    # -- controls --------------------------------------------------------
+    def _mode_changed(self, label: str) -> None:
+        for key, name in layout_mod.MODES.items():
+            if name == label:
+                self.app.cfg.mode = key
+                break
+        layout_mod.apply(self.app.cfg)
+        self.app.push()
+        self.redraw()
+        self._sync_editor()
+
+    def _toggles(self) -> None:
+        cfg = self.app.cfg
+        cfg.auto_delay = bool(self.auto_delay.get())
+        cfg.auto_level = bool(self.auto_level.get())
+        cfg.orbit = bool(self.orbit.get())
+        layout_mod.apply(cfg)
+        self.app.push()
+        self._sync_editor()
+
+    def _device_changed(self, label: str) -> None:
+        dev_id = self.app.label_to_id.get(label)
+        dev = next((d for d in self.app.devices if d.id == dev_id), None)
+        if dev and self.sel < len(self.app.cfg.sinks):
+            self.app.cfg.sinks[self.sel].device_id = dev.id
+            self.app.cfg.sinks[self.sel].device_name = dev.name
+            self.app.push()
+            self._refresh_list()
+
+    def _role_changed(self, label: str) -> None:
+        if self.sel >= len(self.app.cfg.sinks):
+            return
+        for key, name in layout_mod.ROLES.items():
+            if name == label:
+                self.app.cfg.sinks[self.sel].role = key
+                break
+        layout_mod.apply(self.app.cfg)
+        self.app.push()
+        self.redraw()
+
+    def _add(self) -> None:
+        if len(self.app.cfg.sinks) >= 8:
+            return
+        layout_mod.add_sink(self.app.cfg)
+        self.sel = len(self.app.cfg.sinks) - 1
+        layout_mod.apply(self.app.cfg)
+        self.app.push()
+        self._refresh_list()
+        self._sync_editor()
+        self.redraw()
+
+    def _remove(self) -> None:
+        if len(self.app.cfg.sinks) <= 2:
+            return
+        del self.app.cfg.sinks[self.sel]
+        self.sel = max(0, self.sel - 1)
+        layout_mod.apply(self.app.cfg)
+        self.app.push()
+        self._refresh_list()
+        self._sync_editor()
+        self.redraw()
+
+    def _refresh_list(self) -> None:
+        for w in self.list_box.winfo_children():
+            w.destroy()
+        for i, s in enumerate(self.app.cfg.sinks):
+            name = s.device_name or "未选择设备"
+            btn = ctk.CTkButton(
+                self.list_box, text=f"{i + 1}. {name}", anchor="w", height=30,
+                font=F(12), corner_radius=8,
+                fg_color=ACCENT if i == self.sel else CARD_HI,
+                hover_color=ACCENT_H if i == self.sel else LINE,
+                text_color="#ffffff" if i == self.sel else MUTED,
+                command=lambda k=i: self._select(k))
+            btn.pack(fill="x", pady=2)
+
+    def _select(self, i: int) -> None:
+        self.sel = i
+        self._refresh_list()
+        self._sync_editor()
+        self.redraw()
+
+    def _sync_editor(self) -> None:
+        cfg = self.app.cfg
+        if self.sel >= len(cfg.sinks):
+            self.sel = 0
+        s = cfg.sinks[self.sel]
+        labels = [d.label for d in self.app.devices]
+        if labels:
+            self.dev_menu.configure(values=labels)
+            dev = next((d for d in self.app.devices if d.id == s.device_id), None)
+            self.dev_menu.set(dev.label if dev else labels[0])
+        self.role_menu.set(layout_mod.ROLES.get(s.role, "全频"))
+        dist = layout_mod.distance(cfg, s)
+        self.info.configure(
+            text=f"距离 {dist:.2f} m    延迟 {s.delay_ms:.1f} ms    "
+                 f"补偿 {s.trim_db:+.1f} dB\n"
+                 f"混合 L {s.mix_l:.2f} / R {s.mix_r:.2f}")
+
+    def _tick(self) -> None:
+        if self._closing:
+            return
+        cfg = self.app.cfg
+        if cfg.orbit and cfg.mode == "spatial":
+            cfg.source_angle = (cfg.source_angle + 5.0) % 360.0
+            layout_mod.apply(cfg)
+            self.app.push()
+            self.redraw()
+            self._sync_editor()
+        self.after(120, self._tick)
+
+    def destroy(self) -> None:
+        self._closing = True
+        super().destroy()
+
+
+class App(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        self.cfg = config.load()
+        self.bridge: Bridge | None = None
+        self.devices: list[devices.RenderDevice] = []
+        self.label_to_id: dict[str, str] = {}
+        self._orig_tap_mute: bool | None = None
+        self._orig_tap_volume: float | None = None
+        self._orig_default = ""
+        self._default_switched = False
+        self._atexit_done = False
+        self.advanced: AdvancedWindow | None = None
+        self.layout_win: LayoutWindow | None = None
+        self._chip_buttons: list[dict] = [{}, {}]
+
+        self.title("双蓝牙立体声")
+        self.configure(fg_color=BG)
+        center(self, 900, 800)
+        self.minsize(860, 760)
+        self._set_icon()
+
+        self._build_header()
+        self._build_devices()
+        self._build_presets()
+        self._build_volumes()
+        self._build_footer()
+
+        self.refresh_devices()
+        self._poll()
+
+    # -- header ----------------------------------------------------------
+    def _set_icon(self) -> None:
+        try:
+            import tkinter as tk
+            from .paths import resource
+            path = resource("assets/icon.png")
+            if path.exists():
+                self._icon_img = tk.PhotoImage(file=str(path))
+                self.iconphoto(True, self._icon_img)
+        except Exception:
+            pass
+
+    def _build_header(self) -> None:
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.pack(fill="x", padx=26, pady=(22, 12))
+
+        left = ctk.CTkFrame(head, fg_color="transparent")
+        left.pack(side="left")
+        ctk.CTkLabel(left, text="双蓝牙立体声", font=F(24, "bold"),
+                     text_color=TEXT).pack(anchor="w")
+        ctk.CTkLabel(left, text="把两只蓝牙音箱变成一对真正的左右声道",
+                     font=F(12), text_color=MUTED).pack(anchor="w", pady=(2, 0))
+
+        right = ctk.CTkFrame(head, fg_color="transparent")
+        right.pack(side="right")
+        self.pill = ctk.CTkLabel(right, text="已停止", font=F(12, "bold"),
+                                 text_color=MUTED, fg_color=CARD_HI,
+                                 corner_radius=13, width=84, height=28)
+        self.pill.pack(side="left", padx=(0, 12))
+        self.btn_run = ctk.CTkButton(right, text="启动", width=124, height=42,
+                                     corner_radius=13, font=F(15, "bold"),
+                                     fg_color=ACCENT, hover_color=ACCENT_H,
+                                     text_color="#ffffff", command=self.toggle)
+        self.btn_run.pack(side="left")
+
+    # -- devices ---------------------------------------------------------
+    def _build_devices(self) -> None:
+        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18)
+        card.pack(fill="x", padx=26, pady=9)
+        card.columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(card, text="设备", font=F(15, "bold"), text_color=TEXT
+                     ).grid(row=0, column=0, columnspan=3, sticky="w",
+                            padx=20, pady=(16, 6))
+
+        self.tap_menu = self._device_row(card, 1, "监听源", self._on_tap)
+        self.btn_default = ctk.CTkButton(
+            card, text="设为默认输出", width=118, height=34, corner_radius=10,
+            font=F(12), fg_color=CARD_HI, hover_color=LINE, text_color=TEXT,
+            command=self.switch_default)
+        self.btn_default.grid(row=1, column=2, padx=(8, 20), pady=5)
+
+        self.sink_menus = [
+            self._device_row(card, 2, "左声道", lambda v, i=0: self._on_sink(i, v)),
+            self._device_row(card, 3, "右声道", lambda v, i=1: self._on_sink(i, v)),
+        ]
+
+        ctk.CTkLabel(card, text="声音先进入监听源（会被静音），再由程序按声道分发",
+                     font=F(11), text_color=MUTED
+                     ).grid(row=4, column=0, columnspan=3, sticky="w",
+                            padx=20, pady=(2, 16))
+
+    def _device_row(self, parent, row: int, label: str, cmd) -> ctk.CTkOptionMenu:
+        ctk.CTkLabel(parent, text=label, font=F(13), text_color=MUTED,
+                     width=58, anchor="w").grid(row=row, column=0, sticky="w",
+                                                padx=(20, 10), pady=5)
+        menu = ctk.CTkOptionMenu(
+            parent, values=["—"], width=430, height=36, font=F(13),
+            fg_color=CARD_HI, button_color=CARD_HI, button_hover_color=LINE,
+            dropdown_fg_color=CARD, dropdown_hover_color=CARD_HI,
+            text_color=TEXT, anchor="w", command=cmd)
+        menu.grid(row=row, column=1, sticky="ew", pady=5)
+        return menu
+
+    # -- presets ---------------------------------------------------------
+    def _build_presets(self) -> None:
+        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18)
+        card.pack(fill="x", padx=26, pady=9)
+
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.pack(fill="x", padx=20, pady=(16, 4))
+        ctk.CTkLabel(top, text="音色预设", font=F(15, "bold"),
+                     text_color=TEXT).pack(side="left")
+        ctk.CTkLabel(top, text="点一下就应用", font=F(11), text_color=MUTED
+                     ).pack(side="left", padx=10)
+        self.link_var = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(top, text="左右联动", variable=self.link_var, font=F(12),
+                      progress_color=ACCENT, width=96,
+                      text_color=MUTED).pack(side="right")
+
+        self.preset_rows = []
+        for i, side in enumerate(("左", "右")):
+            row = ctk.CTkFrame(card, fg_color="transparent")
+            row.pack(fill="x", padx=20, pady=(4, 4 if i == 0 else 16))
+            ctk.CTkLabel(row, text=side, font=F(13, "bold"), text_color=MUTED,
+                         width=22).pack(side="left", padx=(0, 8))
+            for p in presets.PRESETS:
+                btn = ctk.CTkButton(
+                    row, text=p.name, width=88, height=34, corner_radius=17,
+                    font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                    text_color=MUTED,
+                    command=lambda k=p.key, idx=i: self.choose_preset(idx, k))
+                btn.pack(side="left", padx=4)
+                self._chip_buttons[i][p.key] = btn
+            self.preset_rows.append(row)
+
+    def choose_preset(self, idx: int, key: str) -> None:
+        presets.apply(self.cfg.sinks[idx], key)
+        if self.link_var.get():
+            other = 1 - idx
+            presets.apply(self.cfg.sinks[other], key)
+        self.sync_chips()
+        self._refresh_advanced()
+        self.push()
+
+    def sync_chips(self) -> None:
+        for i in (0, 1):
+            current = presets.match(self.cfg.sinks[i])
+            for key, btn in self._chip_buttons[i].items():
+                if key == current:
+                    btn.configure(fg_color=ACCENT, text_color="#ffffff",
+                                  hover_color=ACCENT_H)
+                else:
+                    btn.configure(fg_color=CARD_HI, text_color=MUTED,
+                                  hover_color=LINE)
+
+    # -- volumes ---------------------------------------------------------
+    def _build_volumes(self) -> None:
+        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18)
+        card.pack(fill="x", padx=26, pady=9)
+        card.columnconfigure(1, weight=1)
+
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.grid(row=0, column=0, columnspan=3, sticky="ew", padx=20, pady=(16, 2))
+        ctk.CTkLabel(top, text="音量与对齐", font=F(15, "bold"),
+                     text_color=TEXT).pack(side="left")
+        ctk.CTkButton(top, text="咔哒对齐测试", width=112, height=32,
+                      corner_radius=10, font=F(12), fg_color=CARD_HI,
+                      hover_color=LINE, text_color=TEXT,
+                      command=self.click_test).pack(side="right")
+
+        self.vol_rows = [
+            SliderRow(card, 1, "左", -40, 12, self.cfg.sinks[0].gain_db,
+                      lambda v: f"{v:+.1f} dB", lambda v, i=0: self._on_vol(i, v), 0.5),
+            SliderRow(card, 2, "右", -40, 12, self.cfg.sinks[1].gain_db,
+                      lambda v: f"{v:+.1f} dB", lambda v, i=1: self._on_vol(i, v), 0.5),
+        ]
+        for r in self.vol_rows:
+            r.slider.grid_configure(pady=(2, 10))
+        ctk.CTkLabel(card, text="两只音箱灵敏度不同时，用这里把响度调平",
+                     font=F(11), text_color=MUTED
+                     ).grid(row=3, column=0, columnspan=3, sticky="w",
+                            padx=20, pady=(0, 14))
+
+    def _on_vol(self, idx: int, value: float) -> None:
+        self.cfg.sinks[idx].gain_db = round(value, 2)
+        if self.link_var.get():
+            other = 1 - idx
+            self.cfg.sinks[other].gain_db = round(value, 2)
+            self.vol_rows[other].set(value)
+        self.push()
+
+    def sync_volumes(self) -> None:
+        for i in (0, 1):
+            self.vol_rows[i].set(self.cfg.sinks[i].gain_db)
+
+    # -- footer ----------------------------------------------------------
+    def _build_footer(self) -> None:
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=26, pady=(6, 20))
+
+        info = ctk.CTkFrame(bar, fg_color="transparent")
+        info.pack(side="left", fill="x", expand=True)
+
+        self.lbl_cap = ctk.CTkLabel(info, text="采集  —", font=F(12),
+                                    text_color=MUTED, anchor="w")
+        self.lbl_cap.pack(anchor="w")
+        self.meter = ctk.CTkProgressBar(info, height=5, corner_radius=3,
+                                        progress_color=OK, fg_color=CARD_HI,
+                                        width=260)
+        self.meter.set(0)
+        self.meter.pack(anchor="w", pady=(6, 8))
+
+        self.lbl_state = ctk.CTkLabel(info, text="未启动", font=F(12),
+                                      text_color=MUTED, anchor="w")
+        self.lbl_state.pack(anchor="w")
+
+        ctk.CTkButton(bar, text="高级设置", width=112, height=38, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self.open_advanced).pack(side="right")
+        ctk.CTkButton(bar, text="声场布局", width=112, height=38, corner_radius=10,
+                      font=F(13), fg_color=CARD_HI, hover_color=LINE,
+                      text_color=TEXT, command=self.open_layout
+                      ).pack(side="right", padx=(0, 10))
+
+    # -- device plumbing -------------------------------------------------
+    def refresh_devices(self) -> None:
+        try:
+            self.devices = devices.list_render_devices()
+        except Exception as exc:
+            self.log_error(f"枚举设备失败: {exc}")
+            return
+        labels = [d.label for d in self.devices]
+        self.label_to_id = {d.label: d.id for d in self.devices}
+        if not labels:
+            return
+
+        for menu in [self.tap_menu, *self.sink_menus]:
+            menu.configure(values=labels)
+
+        tap = next((d for d in self.devices if d.id == self.cfg.tap_device_id), None)
+        if tap is None:
+            tap = next((d for d in self.devices if not d.is_bluetooth), self.devices[0])
+        self._select_tap(tap)
+
+        bt = [d for d in self.devices if d.is_stereo_bt]
+        used: set[str] = set()
+        for i, menu in enumerate(self.sink_menus):
+            cur = next((d for d in self.devices if d.id == self.cfg.sinks[i].device_id), None)
+            if cur is None or cur.id in used:
+                cur = next((d for d in bt if d.id not in used), None)
+            if cur is not None:
+                used.add(cur.id)
+                self._select_sink(i, cur)
+
+        self.sync_chips()
+        self.sync_volumes()
+
+    def _select_tap(self, dev: devices.RenderDevice) -> None:
+        self.cfg.tap_device_id = dev.id
+        self.cfg.tap_device_name = dev.name
+        self.tap_menu.set(dev.label)
+
+    def _select_sink(self, idx: int, dev: devices.RenderDevice) -> None:
+        self.cfg.sinks[idx].device_id = dev.id
+        self.cfg.sinks[idx].device_name = dev.name
+        self.sink_menus[idx].set(dev.label)
+
+    def _on_tap(self, label: str) -> None:
+        dev_id = self.label_to_id.get(label)
+        dev = next((d for d in self.devices if d.id == dev_id), None)
+        if dev:
+            self._select_tap(dev)
+            self.push()
+
+    def _on_sink(self, idx: int, label: str) -> None:
+        dev_id = self.label_to_id.get(label)
+        dev = next((d for d in self.devices if d.id == dev_id), None)
+        if dev:
+            self._select_sink(idx, dev)
+            self._refresh_advanced()
+            self.push()
+
+    # -- run control -----------------------------------------------------
+    def push(self) -> None:
+        if self.bridge is not None:
+            try:
+                self.bridge.apply(self.cfg)
+            except Exception as exc:
+                self.log_error(f"应用配置失败: {exc}")
+
+    def toggle(self) -> None:
+        if self.bridge is not None and self.bridge.running:
+            self.stop()
+        else:
+            self.start()
+
+    def start(self) -> None:
+        if not self.cfg.tap_device_id:
+            self.log_error("请先选择监听源设备")
+            return
+        a, b = self.cfg.sinks[0], self.cfg.sinks[1]
+        used = [s.device_id for s in self.cfg.sinks if s.device_id]
+        if len(set(used)) != len(used):
+            self.log_error("有两只音箱选了同一个设备")
+            return
+        self._apply_tap_mute()
+        if not self._atexit_done:
+            atexit.register(self._emergency_restore)
+            self._atexit_done = True
+        try:
+            self.bridge = Bridge(self.cfg)
+            self.bridge.start()
+        except Exception:
+            self.log_error("启动失败：\n" + traceback.format_exc(limit=3))
+            return
+        self.btn_run.configure(text="停止", fg_color=CARD_HI, hover_color=LINE,
+                               text_color=TEXT)
+        self.pill.configure(text="运行中", text_color=OK)
+        self.lbl_state.configure(text="运行中", text_color=OK)
+
+    def stop(self) -> None:
+        if self.bridge is not None:
+            self.bridge.stop()
+        self.btn_run.configure(text="启动", fg_color=ACCENT,
+                               hover_color=ACCENT_H, text_color="#ffffff")
+        self.pill.configure(text="已停止", text_color=MUTED)
+        self.lbl_state.configure(text="已停止", text_color=MUTED)
+        self.meter.set(0)
+        self._restore_tap()
+
+    def _apply_tap_mute(self) -> None:
+        if not self.cfg.tap_device_id:
+            return
+        self._orig_tap_mute = devices.get_mute(self.cfg.tap_device_id)
+        devices.set_mute(self.cfg.tap_device_id, True)
+        if self.cfg.tap_volume_lock:
+            if self._orig_tap_volume is None:
+                self._orig_tap_volume = devices.get_volume(self.cfg.tap_device_id)
+            devices.set_volume(self.cfg.tap_device_id, 1.0)
+
+    def _restore_tap(self) -> None:
+        dev = self.cfg.tap_device_id
+        if not dev:
+            return
+        if self._orig_tap_volume is not None:
+            devices.set_volume(dev, self._orig_tap_volume)
+            self._orig_tap_volume = None
+        if self._orig_tap_mute is not None:
+            devices.set_mute(dev, bool(self._orig_tap_mute))
+            self._orig_tap_mute = None
+
+    def _emergency_restore(self) -> None:
+        try:
+            self._restore_tap()
+            if self._default_switched and self._orig_default:
+                devices.set_default_render(self._orig_default)
+        except Exception:
+            pass
+
+    def switch_default(self) -> None:
+        if not self.cfg.tap_device_id:
+            return
+        if not self._default_switched:
+            self._orig_default = devices.get_default_render_id() or ""
+        self._default_switched = devices.set_default_render(self.cfg.tap_device_id)
+        if self._default_switched:
+            self.btn_default.configure(text="已切换", fg_color=CARD, text_color=OK)
+
+    def click_test(self) -> None:
+        if self.bridge is not None and self.bridge.running:
+            self.bridge.fire_click()
+
+    # -- advanced window -------------------------------------------------
+    def open_advanced(self) -> None:
+        if self.advanced is not None and self.advanced.winfo_exists():
+            self.advanced.lift()
+            return
+        self.advanced = AdvancedWindow(self)
+
+    def _refresh_advanced(self) -> None:
+        if self.advanced is not None and self.advanced.winfo_exists():
+            self.advanced.destroy()
+            self.advanced = AdvancedWindow(self)
+
+    def open_layout(self) -> None:
+        if self.layout_win is not None and self.layout_win.winfo_exists():
+            self.layout_win.lift()
+            return
+        self.layout_win = LayoutWindow(self)
+
+    # -- misc ------------------------------------------------------------
+    def log_error(self, msg: str) -> None:
+        try:
+            (config.CONFIG_DIR / "app.log").open("a", encoding="utf-8").write(
+                f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+        except Exception:
+            pass
+        self.lbl_state.configure(text=msg.splitlines()[0][:70], text_color=DANGER)
+
+    def _poll(self) -> None:
+        try:
+            running = self.bridge is not None and self.bridge.running
+            st = self.bridge.stats() if running else None
+            if st and st["capture"]["connected"]:
+                peak = st["capture"]["peak"]
+                self.lbl_cap.configure(
+                    text=f"采集  {self.cfg.tap_device_name}   输入峰值 {peak:.2f}")
+                self.meter.set(min(1.0, peak * 1.6))
+            elif running:
+                self.lbl_cap.configure(text="采集  未连接，重试中…")
+                self.meter.set(0)
+            else:
+                self.lbl_cap.configure(text="采集  —")
+                self.meter.set(0)
+
+            if running and st:
+                parts = []
+                for i, s in enumerate(st["sinks"]):
+                    side = "左" if i == 0 else ("右" if i == 1 else f"#{i + 1}")
+                    if not s["connected"]:
+                        parts.append(f"{side} 未连接")
+                    else:
+                        parts.append(f"{side} {s['fill_ms']:.0f}ms / "
+                                     f"{s['ratio_ppm']:+.0f}ppm")
+                self.lbl_state.configure(text="   ·   ".join(parts), text_color=MUTED)
+
+            if self.advanced is not None and self.advanced.winfo_exists():
+                self.advanced.refresh_status(st if running else None)
+        except Exception:
+            pass
+        self.after(160, self._poll)
+
+    def on_close(self) -> None:
+        try:
+            self.stop()
+            config.save(self.cfg)
+        except Exception:
+            pass
+        self.destroy()
+
+
+def run(autostart: bool = False, open_layout: bool = False) -> int:
+    ctk.set_appearance_mode("dark")
+    app = App()
+    app.protocol("WM_DELETE_WINDOW", app.on_close)
+    if open_layout:
+        app.after(600, app.open_layout)
+    if autostart:
+        app.after(900, app.start)
+    app.mainloop()
+    return 0

@@ -1,0 +1,13 @@
+# Batch files MUST be byte-for-byte ASCII + CRLF: cmd.exe mis-parses LF-only
+# batch files (it splits commands mid-line) and chokes on anything outside the
+# console code page.  `-text` keeps the CRLF in the blob itself, so a ZIP
+# download or a clone on any platform produces an identical, working file.
+*.bat -text
+
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+
+*.png binary
+*.ico binary
+*.exe binary

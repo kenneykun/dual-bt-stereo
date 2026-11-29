@@ -1,0 +1,18 @@
+# virtualenv / build output
+.venv/
+build/
+dist/
+*.spec
+
+# python
+__pycache__/
+*.py[cod]
+
+# local state: contains this machine's audio endpoint IDs and device names
+configs/
+*.log
+
+# os noise
+Thumbs.db
+desktop.ini
+.DS_Store
