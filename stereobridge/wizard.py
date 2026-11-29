@@ -8,6 +8,7 @@ import tkinter as tk
 import customtkinter as ctk
 
 from . import config, devices, latency, testaudio
+from .dsp import db_to_gain, soft_clip
 from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
                     MUTED, OK, TEXT, WARN, center)
 
@@ -15,18 +16,6 @@ BEATS = 6
 INTERVAL = 1.0          # 60 BPM -- must stay above 2x the round-trip delay
 LEAD = 0.9              # seconds a beat dot travels before hitting the line
 LEAD_IN = 1.2           # count-in so the first beat is predictable
-
-
-def _tone_worker(dev_id: str, freq: float, seconds: float = 0.65) -> None:
-    if not dev_id:
-        return
-    devices.com_init()
-    try:
-        devices.play_tone(dev_id, freq=freq, seconds=seconds)
-    except Exception:
-        pass
-    finally:
-        devices.com_uninit()
 
 
 def _clip_worker(dev_id: str, clip) -> None:
@@ -193,39 +182,45 @@ class Wizard(ctk.CTkToplevel):
         menu.pack(side="left")
         return menu
 
-    def _play(self, idx: int, freq: float) -> None:
-        dev_id = self.app.cfg.sinks[idx].device_id
-        if not dev_id:
-            self._err.set("这只音箱还没选设备")
-            return
-        threading.Thread(target=_tone_worker, args=(dev_id, freq),
-                         daemon=True).start()
-
     def _music(self):
         if getattr(self, "_music_cache", None) is None:
             self._music_cache = testaudio.test_music()
         return self._music_cache
+
+    def _scaled_clip(self, idx: int, seconds: float):
+        """Music snippet with this speaker's volume already applied.
+
+        The test tone goes straight to the endpoint, bypassing the engine,
+        so ``gain_db`` has to be baked into the samples here -- otherwise
+        the volume slider in this step does nothing audible.
+        """
+        clip = self._music()[: int(48000 * seconds)]
+        gain = db_to_gain(self.app.cfg.sinks[idx].gain_db)
+        if gain != 1.0:
+            clip = soft_clip(clip * gain)
+        return clip
 
     def _play_music(self, idx: int, seconds: float = 4.8) -> None:
         dev_id = self.app.cfg.sinks[idx].device_id
         if not dev_id:
             self._err.set("这只音箱还没选设备")
             return
-        clip = self._music()[:int(48000 * seconds)]
+        clip = self._scaled_clip(idx, seconds)
         threading.Thread(target=_clip_worker, args=(dev_id, clip),
                          daemon=True).start()
 
     def _alternate(self) -> None:
         a = self.app.cfg.sinks[0].device_id
         b = self.app.cfg.sinks[1].device_id
-        chunk = self._music()[:int(48000 * 1.5)]
+        chunk_a = self._scaled_clip(0, 1.5)
+        chunk_b = self._scaled_clip(1, 1.5)
 
         def run():
             for _ in range(2):
                 if a:
-                    _clip_worker(a, chunk)
+                    _clip_worker(a, chunk_a)
                 if b:
-                    _clip_worker(b, chunk)
+                    _clip_worker(b, chunk_b)
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -334,7 +329,8 @@ class Wizard(ctk.CTkToplevel):
                       hover_color=LINE, text_color=TEXT,
                       command=self._alternate).pack(side="left")
 
-        self._text(parent, "把两只音箱的响度调平（交替播放时会更容易听出差别）：",
+        self._text(parent, "把两只音箱的响度调平（交替播放更容易听出差别）。"
+                           "这里调的就是主界面上那两路音量，会保存下来：",
                    12, MUTED, "normal", (18, 4))
         for i, label in enumerate(("左 A 音量", "右 B 音量")):
             row = ctk.CTkFrame(parent, fg_color="transparent")
