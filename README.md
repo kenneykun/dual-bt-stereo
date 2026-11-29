@@ -43,8 +43,9 @@ Windows 本身**没有**"两台蓝牙设备同时独立出声"的能力：
 
 ## 快速开始
 
-1. 双击 **`dist\双蓝牙立体声.exe`**
-   （首次运行 Windows 可能提示"未知发布者"，点"更多信息 → 仍要运行"即可）
+1. 到右侧 **Releases** 下载 `双蓝牙立体声.exe`，双击运行
+   （也可以自己跑 `build.bat` 打包；首次运行 Windows 可能提示"未知发布者"，
+   点"更多信息 → 仍要运行"即可）
 2. 确认 **监听源** 是本机的一个输出设备（板载声卡或显示器 HDMI）
 3. 点 **「设为默认输出」** —— 所有应用的声音要先流进监听源
 4. 选好 **左声道 / 右声道** 两只音箱，点 **「启动」**
@@ -237,9 +238,8 @@ build.bat
 ## 目录
 
 ```
-dist/双蓝牙立体声.exe    打包产物，可直接分发
-run.py                   入口（--devices / --selftest / --autostart）
-build.py build.bat       打包脚本
+run.py                   入口（--devices / --selftest / --autostart / --layout）
+build.py build.bat       打包脚本（产物在 dist/，不进仓库，走 Releases 发布）
 setup.bat start.bat      源码版的安装/启动（中文名 安装环境.bat / 启动.bat 是别名）
 make_icon.py             生成 assets/icon.*
 stereobridge/
