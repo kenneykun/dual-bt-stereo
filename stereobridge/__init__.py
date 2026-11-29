@@ -1,2 +1,2 @@
-﻿"""Dual Bluetooth speaker stereo bridge."""
-__version__ = "1.2.0"
+"""Dual Bluetooth speaker stereo bridge."""
+__version__ = "1.3.0"

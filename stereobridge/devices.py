@@ -1,4 +1,4 @@
-"""Windows audio endpoint helpers.
+﻿"""Windows audio endpoint helpers.
 
 IMPORTANT import order: pycaw/comtypes first (binds this thread to an STA
 apartment), then soundcard.  soundcard asks for MTA, gets
@@ -243,21 +243,19 @@ def play_tone(dev_id: str, freq: float = 660.0, seconds: float = 0.7,
 def render_click_track(beats: int = 8, interval: float = 0.6,
                        samplerate: int = 48000, freq: float = 1500.0,
                        click_ms: float = 22.0, amp: float = 0.45):
-    """A metronome buffer: sharp 1.5 kHz ticks exactly ``interval`` apart."""
+    """Metronome buffer -- percussive woodblock ticks, every 4th accented."""
+    from . import testaudio
+
+    return testaudio.render_click_track(beats, interval, samplerate, amp=0.55)
+
+
+def play_clip(dev_id: str, clip, samplerate: int = 48000) -> None:
+    """Play a ready-made (frames, 2) float32 block to one endpoint."""
     import numpy as np
 
-    total = int(samplerate * (interval * beats + 0.25))
-    buf = np.zeros(total, dtype=np.float32)
-    n = int(samplerate * click_ms / 1000.0)
-    t = np.arange(n) / samplerate
-    click = (amp * np.sin(2 * np.pi * freq * t) *
-             np.exp(-t * 40.0)).astype(np.float32)
-    for k in range(beats):
-        at = int(k * interval * samplerate)
-        take = min(n, total - at)
-        if take > 0:
-            buf[at:at + take] += click[:take]
-    return np.column_stack([buf, buf])
+    data = np.ascontiguousarray(clip, dtype=np.float32)
+    with open_player(dev_id, samplerate, 400.0) as p:
+        p.play(data)
 
 
 def play_click_track(dev_id: str, beats: int = 8, interval: float = 0.6,

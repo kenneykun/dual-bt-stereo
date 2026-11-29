@@ -1,17 +1,19 @@
-﻿"""First-run setup wizard: pick the tap, pick two speakers, verify by ear."""
+"""First-run setup wizard: pick the tap, pick two speakers, verify by ear."""
 from __future__ import annotations
 
 import threading
 import time
+import tkinter as tk
 
 import customtkinter as ctk
 
-from . import config, devices, latency
-from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, F, LINE,
+from . import config, devices, latency, testaudio
+from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
                     MUTED, OK, TEXT, WARN, center)
 
 BEATS = 8
 INTERVAL = 0.6          # 100 BPM
+LEAD = 0.55             # seconds a beat dot travels before hitting the line
 
 
 def _tone_worker(dev_id: str, freq: float, seconds: float = 0.65) -> None:
@@ -20,6 +22,18 @@ def _tone_worker(dev_id: str, freq: float, seconds: float = 0.65) -> None:
     devices.com_init()
     try:
         devices.play_tone(dev_id, freq=freq, seconds=seconds)
+    except Exception:
+        pass
+    finally:
+        devices.com_uninit()
+
+
+def _clip_worker(dev_id: str, clip) -> None:
+    if not dev_id or clip is None or len(clip) == 0:
+        return
+    devices.com_init()
+    try:
+        devices.play_clip(dev_id, clip)
     except Exception:
         pass
     finally:
@@ -41,7 +55,7 @@ class Wizard(ctk.CTkToplevel):
         self.app = app
         self.title("初次设置")
         self.configure(fg_color=BG)
-        center(self, 760, 560)
+        center(self, 760, 640)
         self.transient(app)
         self.after(120, self.lift)
         self.step = 0
@@ -186,13 +200,31 @@ class Wizard(ctk.CTkToplevel):
         threading.Thread(target=_tone_worker, args=(dev_id, freq),
                          daemon=True).start()
 
+    def _music(self):
+        if getattr(self, "_music_cache", None) is None:
+            self._music_cache = testaudio.test_music()
+        return self._music_cache
+
+    def _play_music(self, idx: int, seconds: float = 4.8) -> None:
+        dev_id = self.app.cfg.sinks[idx].device_id
+        if not dev_id:
+            self._err.set("这只音箱还没选设备")
+            return
+        clip = self._music()[:int(48000 * seconds)]
+        threading.Thread(target=_clip_worker, args=(dev_id, clip),
+                         daemon=True).start()
+
     def _alternate(self) -> None:
+        a = self.app.cfg.sinks[0].device_id
+        b = self.app.cfg.sinks[1].device_id
+        chunk = self._music()[:int(48000 * 1.5)]
+
         def run():
             for _ in range(2):
-                for idx in (0, 1):
-                    dev_id = self.app.cfg.sinks[idx].device_id
-                    if dev_id:
-                        _tone_worker(dev_id, 660.0, 0.55)
+                if a:
+                    _clip_worker(a, chunk)
+                if b:
+                    _clip_worker(b, chunk)
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -283,19 +315,19 @@ class Wizard(ctk.CTkToplevel):
 
     def _s_calibrate(self, parent) -> None:
         cfg = self.app.cfg
-        self._text(parent, "点一下，对应那只音箱会响一声。两只都听得到就说明链路通了。",
+        self._text(parent, "点一下，对应那只音箱会放一段音乐。听声音是从哪只音箱出来的。",
                    13, TEXT, "normal", (22, 10))
 
         btns = ctk.CTkFrame(parent, fg_color="transparent")
         btns.pack(anchor="w", padx=24, pady=(0, 6))
-        ctk.CTkButton(btns, text="♪  试听 左 A", width=130, height=34,
+        ctk.CTkButton(btns, text="▶  试听 左 A", width=130, height=34,
                       corner_radius=10, font=F(13), fg_color=ACCENT,
                       hover_color=ACCENT_H,
-                      command=lambda: self._play(0, 520.0)).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="♪  试听 右 B", width=130, height=34,
+                      command=lambda: self._play_music(0)).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btns, text="▶  试听 右 B", width=130, height=34,
                       corner_radius=10, font=F(13), fg_color=ACCENT,
                       hover_color=ACCENT_H,
-                      command=lambda: self._play(1, 780.0)).pack(side="left", padx=(0, 8))
+                      command=lambda: self._play_music(1)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(btns, text="交替试听", width=100, height=34,
                       corner_radius=10, font=F(13), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
@@ -344,23 +376,30 @@ class Wizard(ctk.CTkToplevel):
         self._t0 = None
         self._track_done = True
         self._lat_results = {}
+        self._flash_until = 0.0
+        self._flash_k = -99
+        self._tap_count = 0
 
-        self._text(parent, "音箱会按 100 BPM 打 8 下拍子。跟着每一下按空格，或点下面的大按钮。",
-                   13, TEXT, "normal", (22, 6))
-        self._text(parent, "先量左声道、再量右声道。人的反应偏差两次都一样，"
-                           "相减就抵消了，剩下的是两只音箱真正的延迟差。",
-                   11, MUTED, "normal", (0, 14))
+        self._text(parent, "拍点会从左边滑到竖线，滑到线的那一刻就是一拍。跟着它敲空格，或点下面的按钮。",
+                   13, TEXT, "normal", (22, 4))
+        self._text(parent, "先量左声道再量右声道。人的反应偏差两轮相同，相减抵消，剩下的才是两只音箱的真实差值。",
+                   11, MUTED, "normal", (0, 10))
+
+        self._lane = tk.Canvas(parent, width=640, height=92, bg=CARD,
+                               highlightthickness=0)
+        self._lane.pack(padx=24, pady=(0, 6))
+        self._lane_ready_text = "点「开始校准」后，拍点会出现在这里"
 
         self._lat_status = ctk.CTkLabel(parent, text="准备好了就点开始",
                                         font=F(13, "bold"), text_color=MUTED,
                                         justify="left", anchor="w")
-        self._lat_status.pack(anchor="w", padx=24, pady=(0, 8))
+        self._lat_status.pack(anchor="w", padx=24, pady=(2, 6))
 
         self._tap_btn = ctk.CTkButton(
-            parent, text="开始校准", height=50, corner_radius=12,
-            font=F(16, "bold"), fg_color=ACCENT, hover_color=ACCENT_H,
+            parent, text="开始校准", height=46, corner_radius=12,
+            font=F(15, "bold"), fg_color=ACCENT, hover_color=ACCENT_H,
             command=self._lat_tap_or_start)
-        self._tap_btn.pack(fill="x", padx=24, pady=(0, 10))
+        self._tap_btn.pack(fill="x", padx=24, pady=(0, 8))
 
         self._lat_a = ctk.CTkLabel(parent, text="左 A： —", font=F(12),
                                    text_color=MUTED, anchor="w")
@@ -371,10 +410,64 @@ class Wizard(ctk.CTkToplevel):
         self._lat_verdict = ctk.CTkLabel(parent, text="", font=F(12, "bold"),
                                          text_color=OK, justify="left", anchor="w",
                                          wraplength=640)
-        self._lat_verdict.pack(anchor="w", padx=24, pady=(8, 0))
+        self._lat_verdict.pack(anchor="w", padx=24, pady=(6, 0))
 
         self.bind("<space>", self._lat_tap)
         self.focus_force()
+        self._lane_tick()
+
+    # -- visual metronome ------------------------------------------------
+    def _lane_tick(self) -> None:
+        try:
+            if not self._lane.winfo_exists() or self.step != 4:
+                return
+        except Exception:
+            return
+        try:
+            self._lane_draw()
+        except Exception:
+            pass
+        self.after(16, self._lane_tick)
+
+    def _lane_draw(self) -> None:
+        c = self._lane
+        c.delete("all")
+        w, h = 640, 92
+        ty = 58
+        tx = 452
+        c.create_line(16, ty, w - 16, ty, fill=LINE, width=2)
+        c.create_line(tx, ty - 26, tx, ty + 26, fill=MUTED, width=2)
+
+        now = time.perf_counter()
+        t0 = self._t0
+        running = t0 is not None and not self._track_done
+
+        if running:
+            k_now = int((now - t0) // INTERVAL)
+            if k_now != self._flash_k and k_now >= 0:
+                self._flash_k = k_now
+                self._flash_until = now + 0.14
+            for k in range(BEATS + 1):
+                dt = (t0 + k * INTERVAL) - now
+                if dt > LEAD or dt < -0.22:
+                    continue
+                x = tx - (dt / LEAD) * (tx - 20)
+                near = max(0.0, 1.0 - abs(dt) / 0.3)
+                r = 8 + 4 * near
+                past = dt < 0
+                c.create_oval(x - r, ty - r, x + r, ty + r,
+                              fill=CARD_HI if past else ACCENT,
+                              outline=LINE if past else ACCENT_H, width=2)
+            if now < self._flash_until:
+                c.create_oval(tx - 20, ty - 20, tx + 20, ty + 20,
+                              outline=OK, width=3)
+            c.create_text(24, 18, anchor="w",
+                          text=f"已敲 {self._tap_count} / {BEATS}",
+                          fill=OK if self._tap_count else MUTED,
+                          font=(FAMILY, 11, "bold"))
+        else:
+            c.create_text(w // 2, ty - 24, text=self._lane_ready_text,
+                          fill=MUTED, font=(FAMILY, 11))
 
     # button doubles as "start" and as the tap pad
     def _lat_tap_or_start(self) -> None:
@@ -414,6 +507,9 @@ class Wizard(ctk.CTkToplevel):
         self._t0 = None
         self._track_done = False
         self._lat_error = ""
+        self._tap_count = 0
+        self._flash_k = -99
+        self._flash_until = 0.0
         side = "左 A" if idx == 0 else "右 B"
         self._lat_status.configure(text=f"{side} 正在打拍子 —— 跟着敲！",
                                    text_color=WARN)
@@ -442,7 +538,7 @@ class Wizard(ctk.CTkToplevel):
         if self._t0 is None or self._track_done:
             return
         self._taps.append(time.perf_counter())
-        self._tap_btn.configure(text=f"已敲 {len(self._taps)} / {BEATS}")
+        self._tap_count = len(self._taps)
 
     def _lat_wait(self) -> None:
         if not self._track_done:
@@ -492,6 +588,7 @@ class Wizard(ctk.CTkToplevel):
         self.app.push()
         self._lat_verdict.configure(text=verdict, text_color=OK)
         self._lat_status.configure(text="校准完成", text_color=OK)
+        self._lane_ready_text = "校准完成 · 想重测就点「再校准一次」"
         self._tap_btn.configure(text="再校准一次", fg_color=CARD_HI,
                                 hover_color=LINE, text_color=TEXT)
         self._lat_busy = False
