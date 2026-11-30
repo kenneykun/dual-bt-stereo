@@ -441,6 +441,13 @@ class Wizard(ctk.CTkToplevel):
         self.simple_result = ctk.CTkLabel(box, text="", font=F(22, "bold"),
                                           text_color=OK)
         self.simple_result.pack(pady=(0, 4))
+        ctk.CTkLabel(box, text=T("波形：上=麦克风原始，中=A，下=B"),
+                     font=F(10), text_color=MUTED).pack(pady=(6, 0))
+        self.wave = tk.Canvas(box, width=560, height=108, bg=CARD_HI,
+                              highlightthickness=0)
+        self.wave.pack(pady=(2, 8))
+        self._wave_hint = T("测一次后这里会显示麦克风实际录到的内容")
+        self._draw_wave_empty()
         mic_name = mics[self._mic_index][1]
         shared = any(k and k in mic_name for k in [
             (d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name)[:8]
@@ -789,6 +796,7 @@ class Wizard(ctk.CTkToplevel):
             if simple:
                 self.simple_status.configure(text=msg, text_color=DANGER,
                                              wraplength=520)
+                self._draw_trace(res.get("trace"))
             else:
                 self.mic_note.configure(text=msg, text_color=DANGER)
             return
@@ -816,11 +824,83 @@ class Wizard(ctk.CTkToplevel):
                       f"{T('离散 ±')}{spread:.1f} ms"
                       + ("" if good else T("，建议重测"))),
                 text_color=OK if good else WARN)
+            self._draw_trace(res.get("trace"))
         else:
             self.mic_note.configure(
                 text=(f"{T('测得 ')}{side}{abs(delta):.0f} ms"
                       f"{T('，已自动补偿。离散 ±')}{spread:.1f} ms"),
                 text_color=OK if good else WARN)
+
+    # -- 波形（Debug 用） -------------------------------------------------
+    def _draw_wave_empty(self) -> None:
+        c = getattr(self, "wave", None)
+        if c is None:
+            return
+        c.delete("all")
+        c.create_text(280, 54, text=self._wave_hint, fill=MUTED,
+                      font=(FAMILY, 10))
+
+    def _draw_trace(self, trace) -> None:
+        """Three lanes: raw mic, band A, band B -- with detected onsets.
+
+        This is the debugging view: if a lane is flat the microphone never
+        heard that speaker, and if both have peaks the markers show where the
+        measurement thought they landed.
+        """
+        c = getattr(self, "wave", None)
+        if c is None:
+            return
+        c.delete("all")
+        if not trace:
+            self._draw_wave_empty()
+            return
+
+        width, height = 560, 108
+        lane_h = 30
+        gap = 4
+        top = 4
+        dur = max(0.001, float(trace.get("duration") or 1.0))
+
+        lanes = [
+            (T("麦克风"), trace.get("raw") or [], [], MUTED),
+            (f"A {float(trace.get('freq_a') or 0):.0f} Hz",
+             trace.get("band_a") or [], trace.get("onsets_a") or [], ACCENT),
+            (f"B {float(trace.get('freq_b') or 0):.0f} Hz",
+             trace.get("band_b") or [], trace.get("onsets_b") or [], OK),
+        ]
+        peak_a = float(trace.get("peak_a") or 0.0)
+        peak_b = float(trace.get("peak_b") or 0.0)
+        loudest = max(peak_a, peak_b, 1e-9)
+
+        for idx, (name, data, onsets, colour) in enumerate(lanes):
+            y0 = top + idx * (lane_h + gap)
+            c.create_rectangle(4, y0, width - 4, y0 + lane_h,
+                               fill=CARD, outline=LINE, width=1)
+            c.create_text(10, y0 + 9, anchor="w", text=name, fill=colour,
+                          font=(FAMILY, 9))
+            if not data:
+                c.create_text(zh := width // 2, y0 + lane_h // 2,
+                              text=T("无数据"), fill=MUTED, font=(FAMILY, 9))
+                continue
+            peak = max(max(data), 1e-9)
+            n = len(data)
+            pts = []
+            for i, v in enumerate(data):
+                xf = 4 + (width - 8) * i / max(1, n - 1)
+                yf = y0 + lane_h - 3 - (lane_h - 12) * (v / peak)
+                pts.extend((xf, yf))
+            if len(pts) >= 4:
+                c.create_line(*pts, fill=colour, width=1)
+            for t in onsets:
+                xf = 4 + (width - 8) * min(1.0, max(0.0, t / dur))
+                c.create_line(xf, y0 + 2, xf, y0 + lane_h - 2,
+                              fill=OK if colour != OK else ACCENT, width=1)
+            if idx > 0:
+                band_peak = (peak_a if idx == 1 else peak_b) / loudest
+                if band_peak < 0.15:
+                    c.create_text(width - 14, y0 + lane_h // 2, anchor="e",
+                                  text=T("几乎无声"), fill=WARN,
+                                  font=(FAMILY, 9, "bold"))
 
     def _measure_error_text(self, code: str) -> str:
         """Turn a measurement error code into something actionable."""

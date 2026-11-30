@@ -54,6 +54,11 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "波形：上=麦克风原始，中=A，下=B": "Waveform: top = raw mic, middle = A, bottom = B",
+    "测一次后这里会显示麦克风实际录到的内容": "Run a measurement to see what the microphone actually recorded",
+    "麦克风": "Microphone",
+    "无数据": "no data",
+    "几乎无声": "nearly silent",
     "这个麦克风属于音箱本身，回声消除可能让它测不准；有独立麦克风的话优先用那个。": "This mic belongs to a speaker; its echo cancellation may spoil the measurement. A separate mic is better.",
     "这只麦克风属于其中一只音箱，回声消除把它自己的声音滤掉了。换一个独立的麦克风，或者改用听感校准。": "This microphone belongs to one of the speakers, and its echo cancellation removes that speaker's own sound. Use a separate microphone, or calibrate by ear instead.",
     "两次测量结果对不上，环境噪声可能太大。可以重测，或改用听感校准。": "Two runs disagreed — the room may be too noisy. Try again, or calibrate by ear.",

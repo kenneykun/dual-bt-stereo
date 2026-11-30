@@ -25,11 +25,24 @@ DEMOD_MS = 10.0
 MAX_LAG_S = 0.60
 
 
+_VIRTUAL_MIC = ("立体声混音", "stereo mix", "what u hear", "loopback",
+                "wave out", "混音", "monitor of")
+
+
+def _is_real_mic(name: str) -> bool:
+    """Reject "stereo mix" style endpoints: they hear the digital stream,
+    not the room, so they cannot measure acoustic latency at all."""
+    low = name.lower()
+    return not any(k.lower() in low for k in _VIRTUAL_MIC)
+
+
 def microphones() -> list[tuple[str, str]]:
     import soundcard as sc
     out = []
     for m in sc.all_microphones(include_loopback=False):
         try:
+            if not _is_real_mic(m.name):
+                continue
             out.append((m.id, m.name))
         except Exception:
             continue
@@ -70,6 +83,16 @@ def _demod(x: np.ndarray, freq: float) -> np.ndarray:
     return np.abs(np.convolve(mixed, np.ones(k) / k, mode="same"))
 
 
+def _downsample(x: np.ndarray, n: int = 700) -> list[float]:
+    """Peak-preserving downsample, so a short burst still shows up."""
+    x = np.asarray(x, dtype=np.float32).reshape(-1)
+    if x.size <= n:
+        return [float(v) for v in x]
+    k = x.size // n
+    trimmed = x[: k * n].reshape(n, k)
+    return [float(v) for v in trimmed.max(axis=1)]
+
+
 def _burst_onsets(env: np.ndarray, reps: int) -> list[int]:
     """Rising edges above a fraction of the band's own peak."""
     if env.size == 0 or not np.isfinite(env).all():
@@ -103,11 +126,13 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
                     "runs": len(good),
                     "confidence": float(min(r["confidence"] for r in good)),
                     "error": "",
+                    "trace": good[-1].get("trace"),
                 }
     good = [r for r in runs if not r.get("error")]
     if good and len(good) >= 2:
         return {"error": "unstable", "delta_ms": None,
-                "values": [r["delta_ms"] for r in good]}
+                "values": [r["delta_ms"] for r in good],
+                "trace": good[-1].get("trace")}
     # surface the most specific reason instead of a generic failure
     for r in runs:
         if r.get("error") and r["error"] != "":
@@ -164,8 +189,21 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
 
     on_a = _burst_onsets(env_a, reps)
     on_b = _burst_onsets(env_b, reps)
+
+    trace = {
+        "duration": x.size / SR,
+        "raw": _downsample(np.abs(x)),
+        "band_a": _downsample(env_a),
+        "band_b": _downsample(env_b),
+        "onsets_a": [o / SR for o in on_a],
+        "onsets_b": [o / SR for o in on_b],
+        "peak_a": float(env_a.max()),
+        "peak_b": float(env_b.max()),
+        "freq_a": FREQ_A,
+        "freq_b": FREQ_B,
+    }
     if len(on_a) < 2 or len(on_b) < 2:
-        return {"error": "clicks not detected", "delta_ms": None}
+        return {"error": "clicks not detected", "delta_ms": None, "trace": trace}
 
     n = min(len(on_a), len(on_b))
     diffs = np.array([(on_b[i] - on_a[i]) / SR * 1000.0 for i in range(n)])
@@ -174,7 +212,7 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
     if abs(med) > MAX_LAG_S * 1000:
         return {"error": "difference out of range", "delta_ms": None}
     return {"delta_ms": float(round(med, 1)), "confidence": round(agree, 2),
-            "runs": 1, "error": ""}
+            "runs": 1, "error": "", "trace": trace}
 
 
 def apply(cfg, delta_ms: float) -> None:

@@ -103,6 +103,19 @@ Negative values delay A, positive ones delay B, and the slider labels it directl
 **Automatic estimate is an optional starting point, not a required step.** It fills in both
 sliders; you then fine-tune by ear. You can skip it entirely and still calibrate.
 
+### Waveform view
+
+![Calibration waveform](校准波形.png)
+
+Three lanes under the calibration controls: **raw mic / band A / band B**, plus the
+onsets the app detected as vertical lines. When a measurement fails there is nothing
+to guess — a flat lane means that speaker was never heard:
+
+- B shows five even bursts but A only one at the start -> the speaker's own
+  microphone had its echo cancellation remove A;
+- both flat -> the mic is not pointing at the speakers, or they are silent;
+- both bursty but the markers offset -> that offset *is* the latency difference.
+
 ### Microphone measurement (optional)
 
 With a microphone on the machine, the app can **measure** the difference
