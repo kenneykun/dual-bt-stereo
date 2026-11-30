@@ -54,6 +54,8 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "没有空闲的输出可以当监听源。装一个虚拟声卡（如 VB-Cable）最省事：它会以「CABLE Input」出现在上面的列表里，选它即可，也不会占用真实接口。": "No spare output is available as a tap device. A virtual cable (e.g. VB-Cable) is the least intrusive fix: it shows up as \"CABLE Input\" in the list above, costs no physical port, and can never be unplugged.",
+    "虚拟": "Virtual",
     "另一只用下面的「双箱同步」对齐。": "align the other with \"Both speakers\" below.",
     "」上，回声消除听不到它。同一设备没有传输延迟，这一侧不用补偿；": "\"; its echo cancellation cannot hear it. Same device, no transport delay, so this side needs no correction; ",
     "麦克风在「": "The microphone is on \"",

@@ -67,6 +67,18 @@ class RenderDevice:
         return self.enumerator.upper() == "USB"
 
     @property
+    def is_virtual_cable(self) -> bool:
+        """A loopback cable driver (VB-Cable, VoiceMeeter, VAC...).
+
+        These make perfect tap devices: they never get unplugged, they are
+        silent by nature, and they do not occupy a physical output.
+        """
+        low = self.name.lower()
+        return any(k in low for k in ("cable input", "cable-a", "cable-b",
+                                      "voicemeeter", "virtual audio",
+                                      "virtual cable", "vb-audio"))
+
+    @property
     def is_hands_free(self) -> bool:
         """The mono communications channel -- never a good stereo sink."""
         n = self.name.lower()
@@ -91,6 +103,8 @@ class RenderDevice:
             tag = T("蓝牙")
         elif self.is_usb:
             tag = "USB"
+        elif self.is_virtual_cable:
+            tag = T("虚拟")
         else:
             tag = T("本地")
         return f"{self.name}  [{tag}]"

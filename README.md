@@ -77,6 +77,26 @@ Opens automatically on first launch. Six steps:
 Closing the wizard early does **not** mark setup complete — `setup_complete` stays `false`
 and you'll be asked again next launch. To redo it: **Advanced → Run wizard again**.
 
+### The tap device has to be a spare output
+
+The app captures the system mix, and that source cannot be the endpoint it is
+playing to — otherwise it feeds back into itself. So it needs an endpoint that
+can be muted, captured, and is not used for playback.
+
+If there is no spare output, two options:
+
+| Option | Cost |
+|---|---|
+| **Virtual cable** (VB-Cable / VoiceMeeter / VAC) | one driver install; it is then detected as `[Virtual]` and preferred |
+| **Process loopback** (no driver) | needs **Windows build 20348+**; on Win10 22H2 (19045) it returns `E_ILLEGAL_METHOD_CALL` |
+
+> Measured here: on build 19045, activating `VAD\Process_Loopback` through
+> `ActivateAudioInterfaceAsync` returns `0x8000000E`. The same call works on
+> Win11 / Server 2022, so that route waits for an OS upgrade.
+
+A virtual cable also has a practical edge: it cannot be unplugged and does not
+vanish when the monitor sleeps (HDMI endpoints do).
+
 ### Latency calibration: manual first
 
 ![Latency calibration](wizard-en.png)

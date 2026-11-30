@@ -258,7 +258,16 @@ class Wizard(ctk.CTkToplevel):
                    (0, 12))
         labels = [d.label for d in self.app.devices]
         devs = self.app.devices
-        preferred = next((d for d in devs if not d.is_bluetooth), None)
+        # a virtual cable is the best tap: silent by design, never unplugged
+        preferred = (next((d for d in devs if d.is_virtual_cable), None)
+                     or next((d for d in devs if not d.is_bluetooth), None))
+        spare = [d for d in devs if not d.is_bluetooth and not d.is_usb
+                 and not d.is_virtual_cable]
+        if not preferred or (not preferred.is_virtual_cable and len(spare) == 0):
+            self._text(parent, T("没有空闲的输出可以当监听源。装一个虚拟声卡"
+                                 "（如 VB-Cable）最省事：它会以「CABLE Input」"
+                                 "出现在上面的列表里，选它即可，也不会占用真实接口。"),
+                       11, WARN, "normal", (0, 8))
         current = next((d.label for d in devs if d.id == cfg.tap_device_id),
                        preferred.label if preferred else "")
 
