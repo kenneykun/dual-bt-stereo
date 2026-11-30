@@ -19,3 +19,6 @@ desktop.ini
 
 # registry exports can contain Bluetooth link keys
 *.reg
+# scratch scripts written while developing
+_*.py
+_*.ps1

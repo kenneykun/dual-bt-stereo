@@ -17,8 +17,6 @@ Two rules this module follows:
 from __future__ import annotations
 
 import ctypes
-import shutil
-import subprocess
 import tempfile
 import time
 import urllib.request

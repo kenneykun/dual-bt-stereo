@@ -141,18 +141,6 @@ def list_render_devices(refresh: bool = True) -> list[RenderDevice]:
     return devs
 
 
-def find_render(name_or_id: str) -> RenderDevice | None:
-    if not name_or_id:
-        return None
-    for d in list_render_devices():
-        if d.id == name_or_id:
-            return d
-    for d in list_render_devices():
-        if name_or_id in d.name:
-            return d
-    return None
-
-
 def _device(dev_id: str):
     global _cache
     if not _cache:
@@ -203,41 +191,6 @@ def set_volume(dev_id: str, scalar: float) -> bool:
         return False
 
 
-def calibrate_tap(dev_id: str, samplerate: int = 48000) -> float | None:
-    """Measure the gain the endpoint's volume stage applies to loopback.
-
-    Windows' volume curve is per-device and decidedly non-linear: on the
-    test machine 100 % measured +7 dB and 50 % measured -7 dB.  We render
-    a -18 dBFS probe into the (muted, therefore inaudible) tap and compare
-    what comes back, so the recorded level can be trimmed back to unity.
-    """
-    import math
-
-    import numpy as np
-
-    amp = 0.125                          # -18 dBFS
-    n = int(samplerate * 0.5)
-    t = np.arange(n) / samplerate
-    tone = (amp * np.sin(2 * np.pi * 1000.0 * t)).astype(np.float32)
-    stereo = np.column_stack([tone, tone])
-    try:
-        mic = sc.get_microphone(dev_id, include_loopback=True)
-        with mic.recorder(samplerate=samplerate, channels=2,
-                          blocksize=samplerate // 5) as rec:
-            rec.record(numframes=samplerate // 10)
-            with sc.get_speaker(dev_id).player(
-                    samplerate=samplerate, channels=2,
-                    blocksize=samplerate // 5) as p:
-                p.play(stereo)
-                data = rec.record(numframes=n * 2)
-        peak = float(np.abs(data).max()) if len(data) else 0.0
-        if peak < 1e-5:
-            return None
-        return round(20.0 * math.log10(amp / peak), 1)
-    except Exception:
-        return None
-
-
 def get_default_render_id() -> str | None:
     try:
         return AudioUtilities.GetSpeakers().id
@@ -264,20 +217,6 @@ def open_player(dev_id: str, samplerate: int, buffer_ms: float):
     blocksize = max(256, int(samplerate * buffer_ms / 1000.0))
     spk = sc.get_speaker(dev_id)
     return spk.player(samplerate=samplerate, channels=2, blocksize=blocksize)
-
-
-def play_tone(dev_id: str, freq: float = 660.0, seconds: float = 0.7,
-              amp: float = 0.28, samplerate: int = 48000) -> None:
-    """Short faded beep straight to one endpoint (used by the setup wizard)."""
-    import numpy as np
-
-    n = max(1, int(samplerate * seconds))
-    t = np.arange(n) / samplerate
-    fade = np.minimum(1.0, np.minimum(t * 60.0, (seconds - t) * 60.0))
-    x = (amp * np.sin(2 * np.pi * freq * t) * np.clip(fade, 0.0, 1.0)).astype(np.float32)
-    stereo = np.column_stack([x, x])
-    with open_player(dev_id, samplerate, 300.0) as p:
-        p.play(stereo)
 
 
 def render_click_track(beats: int = 8, interval: float = 0.6,

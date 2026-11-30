@@ -81,8 +81,3 @@ def match(sink: SinkConfig) -> str:
     return CUSTOM
 
 
-def name_of(key: str) -> str:
-    if key == CUSTOM:
-        return "自定义"
-    p = BY_KEY.get(key)
-    return p.name if p else "自定义"

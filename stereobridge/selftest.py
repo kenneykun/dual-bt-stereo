@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Callable, Iterable
+from typing import Callable
 
 import numpy as np
 
@@ -17,13 +17,6 @@ from .config import BridgeConfig, SinkConfig
 from .engine import Bridge
 
 SR = 48000
-
-
-def _pick(devs, *needles):
-    for d in devs:
-        if d.is_bluetooth and all(n in d.name for n in needles):
-            return d
-    return None
 
 
 def run(report: Callable[[str], None] | None = None,

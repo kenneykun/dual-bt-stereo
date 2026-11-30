@@ -393,23 +393,6 @@ def diagnose(device: BtDevice | None = None) -> list[tuple[str, str]]:
     return out
 
 
-def radio_address(device: BtDevice) -> str | None:
-    """Which local radio holds this device's pairing (for diagnostics)."""
-    try:
-        import subprocess
-        out = subprocess.run(
-            ["reg", "query",
-             rf"HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\{device.mac.replace(':', '').lower()}"],
-            capture_output=True, text=True, timeout=10).stdout
-        for line in out.splitlines():
-            line = line.strip()
-            if line.lower().startswith("servicesfor"):
-                return line[len("ServicesFor"):].upper()
-    except Exception:
-        pass
-    return None
-
-
 def _delete_pairing_key(mac: str) -> tuple[bool, str]:
     """Recursively delete the registry pairing record (needs admin)."""
     import winreg

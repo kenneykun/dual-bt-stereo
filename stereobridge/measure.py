@@ -5,8 +5,6 @@ spurious peak could drag anywhere.  Bursts are now paired one-to-one, the
 median difference is the answer, and the fraction that agree is the
 confidence -- both of which are meaningful numbers.
 """
-import math
-import sys
 import threading
 import time
 

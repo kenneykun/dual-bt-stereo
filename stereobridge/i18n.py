@@ -9,7 +9,6 @@ Config/preset/mode identifiers are never translated -- only what is shown.
 """
 from __future__ import annotations
 
-import os
 
 _ZH = "zh"
 _EN = "en"
@@ -36,14 +35,6 @@ def resolve(setting: str) -> str:
 def set_language(lang: str) -> None:
     global _lang
     _lang = lang if lang in (_ZH, _EN) else _ZH
-
-
-def get_language() -> str:
-    return _lang
-
-
-def is_english() -> bool:
-    return _lang == _EN
 
 
 def T(text: str) -> str:
