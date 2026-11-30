@@ -1120,10 +1120,13 @@ class App(ctk.CTk):
         self._set_icon()
 
         self._build_header()
-        self._build_devices()
-        self._build_presets()
-        self._build_volumes()
+        self._build_pager()
+        self._build_devices(self.page_control)
+        self._build_presets(self.page_control)
+        self._build_volumes(self.page_control)
+        self._build_monitor()
         self._build_footer()
+        self.show_page("monitor")
 
         self.refresh_devices()
         self._start_tray()
@@ -1222,6 +1225,88 @@ class App(ctk.CTk):
         except Exception:
             pass
 
+    # -- pages -----------------------------------------------------------
+    def _build_pager(self) -> None:
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=26, pady=(2, 0))
+        self.page_switch = ctk.CTkSegmentedButton(
+            bar, values=[T("监听"), T("控制")], height=30,
+            font=F(13), command=self._on_page,
+            fg_color=CARD, selected_color=ACCENT, selected_hover_color=ACCENT_H,
+            unselected_color=CARD, unselected_hover_color=CARD_HI,
+            text_color=TEXT)
+        self.page_switch.pack(side="left")
+        # a fixed host keeps the pages above the footer whatever order they
+        # are packed in
+        self.page_host = ctk.CTkFrame(self, fg_color="transparent")
+        self.page_host.pack(fill="both", expand=True)
+        self.page_monitor = ctk.CTkFrame(self.page_host, fg_color="transparent")
+        self.page_control = ctk.CTkFrame(self.page_host, fg_color="transparent")
+
+    def _on_page(self, label: str) -> None:
+        self.show_page("monitor" if label == T("监听") else "control")
+
+    def show_page(self, name: str) -> None:
+        for frame in (self.page_monitor, self.page_control):
+            frame.pack_forget()
+        target = self.page_monitor if name == "monitor" else self.page_control
+        target.pack(fill="both", expand=True)
+        try:
+            self.page_switch.set(T("监听") if name == "monitor" else T("控制"))
+        except Exception:
+            pass
+
+    def _build_monitor(self) -> None:
+        page = self.page_monitor
+        card = ctk.CTkFrame(page, fg_color=CARD, corner_radius=18)
+        card.pack(fill="both", expand=True, padx=26, pady=9)
+        ctk.CTkLabel(card, text=T("采集频谱"), font=F(15, "bold"),
+                     text_color=TEXT).pack(anchor="w", padx=20, pady=(16, 0))
+        self.spec = tk.Canvas(card, height=300, bg=CARD, highlightthickness=0)
+        self.spec.pack(fill="both", expand=True, padx=16, pady=(4, 8))
+        self.spec.bind("<Configure>", lambda _e: self._draw_spectrum([-90.0] * 3))
+        self.spec_status = ctk.CTkLabel(card, text="", font=F(12),
+                                        text_color=MUTED, anchor="w")
+        self.spec_status.pack(anchor="w", padx=20, pady=(0, 16))
+        self._band_hold = [-90.0, -90.0, -90.0]
+
+    _BAND_NAMES = ("LOW", "MID", "HIGH")
+    _BAND_RANGES = ("20–250 Hz", "250–2k", "2k–16k")
+    _BAND_COLOURS = ("#4f8cff", "#5ad1a5", "#c58bff")
+
+    def _draw_spectrum(self, bands) -> None:
+        c = getattr(self, "spec", None)
+        if c is None:
+            return
+        try:
+            w = c.winfo_width() or 600
+            h = c.winfo_height() or 300
+        except Exception:
+            return
+        c.delete("all")
+        floor, ceil = -60.0, 0.0
+        gap = 24
+        bar_w = max(24, (w - gap * 4) / 3.0)
+        for i, db in enumerate(bands):
+            level = max(0.0, min(1.0, (db - floor) / (ceil - floor)))
+            hold = max(0.0, min(1.0, (self._band_hold[i] - floor) / (ceil - floor)))
+            x0 = gap + i * (bar_w + gap)
+            x1 = x0 + bar_w
+            top = 20
+            bottom = h - 26
+            height = (bottom - top) * level
+            hold_y = bottom - (bottom - top) * hold
+            c.create_rectangle(x0, top, x1, bottom, fill=CARD_HI, outline=LINE)
+            if height > 1:
+                c.create_rectangle(x0 + 2, bottom - height, x1 - 2, bottom,
+                                   fill=self._BAND_COLOURS[i], outline="")
+            c.create_line(x0, hold_y, x1, hold_y, fill=TEXT, width=2)
+            c.create_text((x0 + x1) / 2, h - 12,
+                          text=f"{self._BAND_NAMES[i]}  {self._BAND_RANGES[i]}",
+                          fill=MUTED, font=(FAMILY, 10))
+            c.create_text((x0 + x1) / 2, top + 12,
+                          text=f"{db:.0f} dB", fill=TEXT, font=(FAMILY, 10, "bold"))
+
     def _build_header(self) -> None:
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=26, pady=(22, 12))
@@ -1246,8 +1331,9 @@ class App(ctk.CTk):
         self.btn_run.pack(side="left")
 
     # -- devices ---------------------------------------------------------
-    def _build_devices(self) -> None:
-        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18)
+    def _build_devices(self, parent=None) -> None:
+        host = parent or self
+        card = ctk.CTkFrame(host, fg_color=CARD, corner_radius=18)
         card.pack(fill="x", padx=26, pady=9)
         card.columnconfigure(1, weight=1)
 
@@ -1291,8 +1377,9 @@ class App(ctk.CTk):
         return menu
 
     # -- presets ---------------------------------------------------------
-    def _build_presets(self) -> None:
-        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18)
+    def _build_presets(self, parent=None) -> None:
+        host = parent or self
+        card = ctk.CTkFrame(host, fg_color=CARD, corner_radius=18)
         card.pack(fill="x", padx=26, pady=9)
 
         top = ctk.CTkFrame(card, fg_color="transparent")
@@ -1343,8 +1430,9 @@ class App(ctk.CTk):
                                   hover_color=LINE)
 
     # -- volumes ---------------------------------------------------------
-    def _build_volumes(self) -> None:
-        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18)
+    def _build_volumes(self, parent=None) -> None:
+        host = parent or self
+        card = ctk.CTkFrame(host, fg_color=CARD, corner_radius=18)
         card.pack(fill="x", padx=26, pady=9)
         card.columnconfigure(1, weight=1)
 
@@ -1352,10 +1440,11 @@ class App(ctk.CTk):
         top.grid(row=0, column=0, columnspan=3, sticky="ew", padx=20, pady=(16, 2))
         ctk.CTkLabel(top, text=T("音量与对齐"), font=F(15, "bold"),
                      text_color=TEXT).pack(side="left")
-        ctk.CTkButton(top, text=T("咔哒对齐测试"), width=112, height=32,
-                      corner_radius=10, font=F(12), fg_color=CARD_HI,
-                      hover_color=LINE, text_color=TEXT,
-                      command=self.click_test).pack(side="right")
+        self.align_btn = ctk.CTkButton(
+            top, text=T("对齐校准"), width=112, height=32, corner_radius=10,
+            font=F(13, "bold"), fg_color=ACCENT, hover_color=ACCENT_H,
+            command=self.align_everything)
+        self.align_btn.pack(side="right")
 
         self.master_row = SliderRow(card, 1, T("总音量"), -40, 12,
                                     self._master_value(),
@@ -1363,22 +1452,13 @@ class App(ctk.CTk):
                                     self._on_master, 0.5)
         self.master_row.slider.grid_configure(pady=(2, 8))
 
-        bar = ctk.CTkFrame(card, fg_color="transparent")
-        bar.grid(row=2, column=0, columnspan=3, sticky="w", padx=20, pady=(0, 6))
-        self.balance_btn = ctk.CTkButton(
-            bar, text=T("音量自动校准"), width=130, height=32, corner_radius=10,
-            font=F(12), fg_color=CARD_HI, hover_color=LINE, text_color=TEXT,
-            command=self.auto_balance)
-        self.balance_btn.pack(side="left")
         self.balance_note = ctk.CTkLabel(
-            bar, text="", font=F(11), text_color=MUTED)
-        self.balance_note.pack(side="left", padx=10)
-
-        ctk.CTkLabel(card, text=T("两只音箱灵敏度不同时，点一下自动调平；"
-                                  "它会往安静的一侧看齐，不会突然变响"),
-                     font=F(11), text_color=MUTED
-                     ).grid(row=3, column=0, columnspan=3, sticky="w",
-                            padx=20, pady=(0, 14))
+            card, text=T("一次校准左右声道的时间差和响度差：会播两遍小星星，"
+                         "然后自动补偿。只往安静的一侧看齐，不会突然变响。"),
+            font=F(11), text_color=MUTED, anchor="w", justify="left",
+            wraplength=620)
+        self.balance_note.grid(row=2, column=0, columnspan=3, sticky="w",
+                               padx=20, pady=(4, 14))
 
     def _master_value(self) -> float:
         return round((self.cfg.sinks[0].gain_db + self.cfg.sinks[1].gain_db) / 2.0, 1)
@@ -1395,18 +1475,23 @@ class App(ctk.CTk):
         except Exception:
             pass
 
-    def auto_balance(self) -> None:
-        """Measure which side is louder and even them out, softly."""
+    def align_everything(self) -> None:
+        """One button: measure the latency difference and the level difference."""
         cfg = self.cfg
-        if not cfg.tap_device_id:
-            self.balance_note.configure(text=T("先选监听源"), text_color=WARN)
-            return
-        if not (self.bridge and self.bridge.running):
-            self.balance_note.configure(text=T("先启动音频桥"), text_color=WARN)
+        if not cfg.tap_device_id or not cfg.sinks[0].device_id or not cfg.sinks[1].device_id:
+            self.balance_note.configure(text=T("先把监听源和两只音箱选好"),
+                                        text_color=WARN)
             return
         mics = measure.microphones()
         if not mics:
-            self.balance_note.configure(text=T("需要麦克风才能测"), text_color=WARN)
+            # no microphone: fall back to the click test the user can judge by ear
+            self.balance_note.configure(
+                text=T("没有麦克风，改用耳朵听：两只音箱会各响一下，听到两声就拖延迟。"),
+                text_color=WARN)
+            self.click_test()
+            return
+        if not (self.bridge and self.bridge.running):
+            self.balance_note.configure(text=T("先启动音频桥"), text_color=WARN)
             return
 
         mic_id = mics[0][0]
@@ -1414,44 +1499,70 @@ class App(ctk.CTk):
             if "realtek" in name.lower() or "麦克风" in name:
                 mic_id = mid
                 break
-        self.balance_btn.configure(state="disabled", text=T("测量中…"))
-        self.balance_note.configure(text=T("正在比较两只音箱的响度…"), text_color=WARN)
+
+        self._align_busy = True
+        self._align_result = None
+        self.align_btn.configure(state="disabled", text=T("测量中…"))
+        self.balance_note.configure(text=T("正在播放两遍小星星并录音，约 10 秒…"),
+                                    text_color=WARN)
 
         def work() -> None:
             devices.com_init()
             try:
-                result = measure.level_delta_db(cfg.tap_device_id, mic_id)
+                result = measure.measure(cfg.tap_device_id, cfg.sinks[0].device_id,
+                                         cfg.sinks[1].device_id, mic_id)
             except Exception as exc:
                 result = {"error": str(exc)}
             finally:
                 devices.com_uninit()
+            self._align_result = result
             try:
-                self.after(0, lambda: self._balance_done(result))
+                self.after(0, self._align_done)
             except Exception:
                 pass
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _balance_done(self, result: dict) -> None:
-        self.balance_btn.configure(state="normal", text=T("音量自动校准"))
-        if result.get("error"):
+    def _align_done(self) -> None:
+        result = self._align_result or {}
+        self._align_result = None
+        self._align_busy = False
+        self.align_btn.configure(state="normal", text=T("对齐校准"))
+        if result.get("error") or result.get("delta_ms") is None:
+            reason = result.get("error") or ""
             self.balance_note.configure(
-                text=f"{T('测不出来：')}{result['error']}", text_color=DANGER)
+                text=f"{T('没测准：')}{self._measure_reason(reason)}", text_color=DANGER)
             return
-        delta_db = float(result["delta_db"])
-        if abs(delta_db) < 1.0:
-            self.balance_note.configure(text=T("两侧已经一致"), text_color=OK)
-            return
-        # bring the louder side down to the quieter one: quieter overall
+
         cfg = self.cfg
-        if delta_db > 0:
-            cfg.sinks[0].gain_db = round(max(-40.0, cfg.sinks[0].gain_db - delta_db), 2)
-        else:
-            cfg.sinks[1].gain_db = round(max(-40.0, cfg.sinks[1].gain_db + delta_db), 2)
+        delta = float(result["delta_ms"])
+        measure.apply(cfg, delta)
+
+        peaks = result.get("peaks") or [0.0, 0.0]
+        level_msg = ""
+        if peaks[0] > 0 and peaks[1] > 0:
+            delta_db = 20.0 * math.log10(peaks[0] / peaks[1])
+            if abs(delta_db) >= 1.0:
+                if delta_db > 0:
+                    cfg.sinks[0].gain_db = round(max(-40.0, cfg.sinks[0].gain_db - delta_db), 2)
+                else:
+                    cfg.sinks[1].gain_db = round(max(-40.0, cfg.sinks[1].gain_db + delta_db), 2)
+                level_msg = f"，{T('响度修正 ')}{abs(delta_db):.1f}{T(' dB')}"
         self.push()
         self.master_row.set(self._master_value())
+
+        side = T("右声道慢 ") if delta >= 0 else T("左声道慢 ")
         self.balance_note.configure(
-            text=f"{T('已平衡，修正 ')}{abs(delta_db):.1f}{T(' dB')}", text_color=OK)
+            text=(f"{T('已完成：')}{side}{abs(delta):.0f}{T(' ms')}{level_msg}"
+                  f"（{T('离散 ')}±{float(result.get('spread_ms') or 0):.1f} ms）"),
+            text_color=OK)
+
+    def _measure_reason(self, code: str) -> str:
+        if code == "unstable":
+            return T("两次结果对不上，环境噪声可能太大，可以重试")
+        if code == "clicks not detected":
+            return T("没听到拍点，确认两只音箱在响、麦克风能收到")
+        return code or T("未知原因")
 
     def sync_volumes(self) -> None:
         """One slider now represents both channels."""
@@ -1796,11 +1907,17 @@ class App(ctk.CTk):
         try:
             running = self.bridge is not None and self.bridge.running
             st = self.bridge.stats() if running else None
+            bands = None
             if st and st["capture"]["connected"]:
                 peak = st["capture"]["peak"]
+                bands = st["capture"].get("bands") or [-90.0, -90.0, -90.0]
                 self.lbl_cap.configure(
                     text=f"{T('采集  ')}{self.cfg.tap_device_name}{T('   输入峰值 ')}{peak:.2f}")
                 self.meter.set(min(1.0, peak * 1.6))
+                if hasattr(self, "spec_status"):
+                    self.spec_status.configure(
+                        text=f"{T('监听源  ')}{self.cfg.tap_device_name}"
+                             f"   ·   {T('输入峰值 ')}{peak:.2f}")
             elif running:
                 self.lbl_cap.configure(text=T("采集  未连接，重试中…"))
                 self.meter.set(0)
@@ -1818,6 +1935,14 @@ class App(ctk.CTk):
                         parts.append(f"{side} {s['fill_ms']:.0f}ms / "
                                      f"{s['ratio_ppm']:+.0f}ppm")
                 self.lbl_state.configure(text="   ·   ".join(parts), text_color=MUTED)
+
+            if hasattr(self, "spec"):
+                if bands is None:
+                    self._band_hold = [-90.0, -90.0, -90.0]
+                else:
+                    for i, db in enumerate(bands):
+                        self._band_hold[i] = max(db, self._band_hold[i] - 1.2)
+                self._draw_spectrum(bands or [-90.0, -90.0, -90.0])
 
             if self.advanced is not None and self.advanced.winfo_exists():
                 self.advanced.refresh_status(st if running else None)

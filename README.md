@@ -303,6 +303,15 @@ The cost is Win11 24H2, an LE-Audio-capable adapter and LE-Audio-capable speaker
 
 ## Main window
 
+After startup you land on the **Monitor** page: a large **three-band live spectrum**
+(low / mid / high with peak hold) so you can see at a glance that audio is reaching the
+tap device and nothing is being squashed. The **Controls** page holds devices, presets
+and levels.
+
+![Controls page](控制页.png)
+
+![Spectrum](频谱.png)
+
 Day to day you only need this screen:
 
 - **Devices** — one dropdown each for tap device, left and right; Bluetooth devices are tagged `[BT]`.

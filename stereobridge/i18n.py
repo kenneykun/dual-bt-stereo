@@ -45,6 +45,22 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "监听": "Monitor",
+    "控制": "Controls",
+    "采集频谱": "Input spectrum",
+    "对齐校准": "Align & level",
+    "一次校准左右声道的时间差和响度差：会播两遍小星星，然后自动补偿。只往安静的一侧看齐，不会突然变响。": "One pass fixes both the timing and the loudness difference. It plays two passes of a short melody and compensates automatically, always targeting the quieter side.",
+    "先把监听源和两只音箱选好": "Pick a tap device and both speakers first",
+    "没有麦克风，改用耳朵听：两只音箱会各响一下，听到两声就拖延迟。": "No microphone: falling back to the click test - if you hear two clicks, adjust the delay.",
+    "正在播放两遍小星星并录音，约 10 秒…": "Playing two passes and recording, about 10 s…",
+    "已完成：": "Done: ",
+    "响度修正 ": "level corrected by ",
+    "没测准：": "Not measured: ",
+    "两次结果对不上，环境噪声可能太大，可以重试": "Two runs disagreed - the room may be noisy, try again",
+    "没听到拍点，确认两只音箱在响、麦克风能收到": "No notes heard; check both speakers play and the mic picks them up",
+    "未知原因": "unknown reason",
+    "右声道慢 ": "right is late by ",
+    "左声道慢 ": "left is late by ",
     "总音量": "Master volume",
     "音量自动校准": "Auto level",
     "两只音箱灵敏度不同时，点一下自动调平；它会往安静的一侧看齐，不会突然变响": "One click evens out speakers of different sensitivity; it targets the quieter side, so it never gets louder.",

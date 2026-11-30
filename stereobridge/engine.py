@@ -266,6 +266,7 @@ class Bridge:
         self.cfg = cfg
         self.sr = int(cfg.sample_rate)
         self.block = int(cfg.block_frames)
+        self._prepare_bands()
         cap = self.sr * 3
         self.rings = [RingBuffer(2, cap) for _ in cfg.sinks]
         self.sinks = [
@@ -283,7 +284,37 @@ class Bridge:
             "connected": False, "frames": 0, "peak": 0.0,
             "error": "", "restarts": 0, "device": cfg.tap_device_name,
             "trim_db": 0.0,
+            # three-band level in dB, for the main-screen meter
+            "bands": [-90.0, -90.0, -90.0],
         }
+
+    # -- spectrum --------------------------------------------------------
+    def _prepare_bands(self) -> None:
+        """Window and bin ranges for the three-band meter (low / mid / high)."""
+        n = int(self.block)
+        self._band_window = np.hanning(n).astype(np.float32)
+        freqs = np.fft.rfftfreq(n, 1.0 / self.sr)
+        edges = ((20.0, 250.0), (250.0, 2000.0), (2000.0, 16000.0))
+        self._band_slices = []
+        for lo, hi in edges:
+            idx = np.flatnonzero((freqs >= lo) & (freqs < hi))
+            if idx.size == 0:
+                idx = np.array([1])
+            self._band_slices.append((int(idx[0]), int(idx[-1]) + 1))
+        # scale so a full-scale sine in that band lands near 0 dB
+        self._band_scale = 4.0 / (n * n)
+        self._bands = [-90.0, -90.0, -90.0]
+
+    def _update_bands(self, data: np.ndarray) -> None:
+        mono = data.mean(axis=1)
+        spec = np.abs(np.fft.rfft(mono * self._band_window)) ** 2
+        for i, (lo, hi) in enumerate(self._band_slices):
+            power = float(spec[lo:hi].mean()) * self._band_scale
+            db = 10.0 * float(np.log10(power + 1e-12))
+            # fast attack, slow release -- reads as a meter rather than noise
+            prev = self._bands[i]
+            self._bands[i] = db if db > prev else prev + (db - prev) * 0.18
+        self.cap_state["bands"] = [round(v, 1) for v in self._bands]
 
     # -- lifecycle -------------------------------------------------------
     @property
@@ -343,6 +374,7 @@ class Bridge:
             self.stop()
             self.sr = int(cfg.sample_rate)
             self.block = int(cfg.block_frames)
+            self._prepare_bands()
             cap = self.sr * 3
             self.rings = [RingBuffer(2, cap) for _ in cfg.sinks]
             self.sinks = [
@@ -418,6 +450,10 @@ class Bridge:
                 r.write(data)
             self.cap_state["frames"] += len(data)
             self.cap_state["peak"] = float(np.max(np.abs(data)))
+            try:
+                self._update_bands(data)
+            except Exception:
+                pass
 
     # -- misc ------------------------------------------------------------
     def fire_click(self) -> None:
