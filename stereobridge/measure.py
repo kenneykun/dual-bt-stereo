@@ -26,7 +26,8 @@ MAX_LAG_S = 0.60
 
 
 _VIRTUAL_MIC = ("立体声混音", "stereo mix", "what u hear", "loopback",
-                "wave out", "混音", "monitor of")
+                "wave out", "混音", "monitor of",
+                "cable output", "vb-audio", "voicemeeter out", "virtual audio")
 
 
 def _is_real_mic(name: str) -> bool:

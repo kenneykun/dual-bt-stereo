@@ -430,19 +430,22 @@ class Wizard(ctk.CTkToplevel):
         """
         mics = measure.microphones()
         manual = getattr(self, "_lat_manual", False)
-        shared = self._mic_owner(mics) if mics else ""
+        # judge only the microphone that will actually be used: another mic
+        # in the list belonging to a speaker must not force manual mode
+        best = self._best_mic_index(mics) if mics else 0
+        shared = self._mic_owner(mics[best][1]) if mics else ""
         if mics and not manual and not shared:
             self._s_latency_simple(parent, mics)
         else:
             self._s_latency_full(parent, mics, shared)
 
-    def _mic_owner(self, mics) -> str:
-        """Name of the speaker this microphone is attached to, or ''."""
-        for _, name in mics:
-            for d in self.app.devices:
-                key = d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name
-                if key and len(key) >= 4 and key[:8] in name:
-                    return d.name
+    def _mic_owner(self, mic_name: str) -> str:
+        """Name of one of our speakers this microphone is attached to, or ''."""
+        for s in self.app.cfg.sinks:
+            name = s.device_name or ""
+            key = name.split("(")[-1].rstrip(")") if "(" in name else name
+            if key and len(key) >= 4 and key[:8] in mic_name:
+                return name
         return ""
 
     def _best_mic_index(self, mics) -> int:
@@ -453,9 +456,12 @@ class Wizard(ctk.CTkToplevel):
         needs -- so a separate mic is always the better choice.
         """
         names = [n for _, n in mics]
+        # compare only against the two speakers we are aligning: another
+        # output on the same codec is irrelevant
         speaker_keys = []
-        for d in self.app.devices:
-            key = d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name
+        for s in self.app.cfg.sinks:
+            name = s.device_name or ""
+            key = name.split("(")[-1].rstrip(")") if "(" in name else name
             if key and len(key) >= 4:
                 speaker_keys.append(key[:8])
         for i, n in enumerate(names):
@@ -499,9 +505,7 @@ class Wizard(ctk.CTkToplevel):
         self._wave_hint = T("测一次后这里会显示麦克风实际录到的内容")
         self._draw_wave_empty()
         mic_name = mics[self._mic_index][1]
-        shared = any(k and k in mic_name for k in [
-            (d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name)[:8]
-            for d in self.app.devices if d.is_selectable])
+        shared = bool(self._mic_owner(mic_name))
         ctk.CTkLabel(box, text=f"{T('麦克风：')}{mic_name}",
                      font=F(11), text_color=MUTED).pack(pady=(0, 4))
         if shared:

@@ -9,6 +9,9 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Mic calibration works with an independent microphone** — with a mic that is not
+  attached to a speaker, the dual-tone measurement now returns a stable value
+  (measured 155-176 ms between USB and Bluetooth, agreeing within 4 ms)
 - **Virtual cable is the default tap** and is excluded from the speaker list
 - **In-app virtual cable** — install and uninstall VB-CABLE from the app
   (official download, vendor switches, UAC each time, fully reversible),
@@ -68,6 +71,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **独立麦克风下校准可用**：用不属于音箱的麦克风时，双音测量能稳定给出结果
+  （实测 USB 与蓝牙相差 155–176 ms，重复测量离散 ≤4 ms）
 - **虚拟声卡成为默认监听源**，并从音箱候选中移除（它本身不发声）
 - **内置虚拟声卡安装/卸载**：在程序里装 VB-CABLE（官网下载、厂商参数、每次 UAC 确认、
   完全可逆），从此不再需要空闲输出
