@@ -13,6 +13,10 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   attached to a speaker, the dual-tone measurement now returns a stable value
   (measured 155-176 ms between USB and Bluetooth, agreeing within 4 ms)
 - **Virtual cable is the default tap** and is excluded from the speaker list
+- **Fix**: uninstalling the cable hung the panel — the worker thread had no COM
+  initialisation, so the device scan raised and the callback never fired (the
+  uninstaller itself never even ran). Workers now init COM, report exceptions, and a
+  watchdog releases the button after 150 s
 - **In-app virtual cable** — install and uninstall VB-CABLE from the app
   (official download, vendor switches, UAC each time, fully reversible),
   so a spare output is no longer required
@@ -74,6 +78,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
 - **独立麦克风下校准可用**：用不属于音箱的麦克风时，双音测量能稳定给出结果
   （实测 USB 与蓝牙相差 155–176 ms，重复测量离散 ≤4 ms）
 - **虚拟声卡成为默认监听源**，并从音箱候选中移除（它本身不发声）
+- **修复**：点卸载会卡住——工作线程没有初始化 COM，枚举设备时抛异常、回调不触发，
+  卸载程序根本没被执行。现在线程会初始化 COM、上报异常，并有 150 秒看门狗兜底
 - **内置虚拟声卡安装/卸载**：在程序里装 VB-CABLE（官网下载、厂商参数、每次 UAC 确认、
   完全可逆），从此不再需要空闲输出
 - **支持虚拟声卡**：回环线（VB-Cable 等）会被标记为 `[虚拟]` 并优先作为监听源；

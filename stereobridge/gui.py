@@ -920,6 +920,14 @@ class BluetoothWindow(ctk.CTkToplevel):
 
     def _poll(self) -> None:
         try:
+            if (self._busy and getattr(self, "_deadline", 0)
+                    and time.time() > self._deadline):
+                self._busy = False
+                self._deadline = 0
+                self._refresh()
+                self.progress.configure(
+                    text=T("等了太久，可能仍在后台执行。可以关闭本窗口后再试一次。"),
+                    text_color=WARN)
             if self._result is not None:
                 ok, log = self._result
                 self._result = None
@@ -1043,11 +1051,15 @@ class VirtualCableWindow(ctk.CTkToplevel):
             self.btn_install.configure(state="normal")
             self.btn_remove.configure(state="disabled")
 
+    def _arm_watchdog(self, seconds: float) -> None:
+        self._deadline = time.time() + seconds
+
     def _install(self) -> None:
         self._busy = True
         self.btn_install.configure(state="disabled")
         self.progress.configure(text=T("正在下载并安装…（请在 UAC 窗口确认）"),
                                 text_color=WARN)
+        self._arm_watchdog(150.0)
         self.app.install_cable(lambda ok, msg: setattr(self, "_result", (ok, msg)))
 
     def _remove(self) -> None:
@@ -1055,6 +1067,7 @@ class VirtualCableWindow(ctk.CTkToplevel):
         self.btn_remove.configure(state="disabled")
         self.progress.configure(text=T("正在卸载…（请在 UAC 窗口确认）"),
                                 text_color=WARN)
+        self._arm_watchdog(150.0)
         self.app.remove_cable(lambda ok, msg: setattr(self, "_result", (ok, msg)))
 
     _result = None
@@ -1621,7 +1634,15 @@ class App(ctk.CTk):
             return
 
         def work() -> None:
-            ok, msg = virtual_cable.install()
+            # pycaw/soundcard need COM on this thread; without it the device
+            # scan raises and the UI would sit on "installing" forever
+            devices.com_init()
+            try:
+                ok, msg = virtual_cable.install()
+            except Exception as exc:
+                ok, msg = False, f"{type(exc).__name__}: {exc}"
+            finally:
+                devices.com_uninit()
             try:
                 self.after(0, lambda: (self.refresh_devices(),
                                        done and done(ok, msg)))
@@ -1646,7 +1667,13 @@ class App(ctk.CTk):
             return
 
         def work() -> None:
-            ok, msg = virtual_cable.uninstall()
+            devices.com_init()
+            try:
+                ok, msg = virtual_cable.uninstall()
+            except Exception as exc:
+                ok, msg = False, f"{type(exc).__name__}: {exc}"
+            finally:
+                devices.com_uninit()
             try:
                 self.after(0, lambda: (self.refresh_devices(),
                                        done and done(ok, msg)))
