@@ -7,6 +7,8 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   sound card to install
 - **Any output endpoint as a channel** — Bluetooth speakers, USB speakers, the 3.5 mm jack,
   HDMI, a USB sound card; up to 8 outputs, freely mixed
+- **Alignment range ±500 ms** — enough for a Bluetooth + USB/3.5 mm mix, with the absolute
+  per-speaker delay shown under the slider
 - **Independent drift control per sink** — ring buffer + PI-controlled resampling; measured
   ±100 ppm, 0 underruns, 0 dropped blocks
 - **Six one-click presets** — Flat / Bass / Vocal / Treble / Clarity / Night, with the fine
@@ -46,6 +48,7 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
 - **WASAPI loopback 抓音**：从被静音的本地端点采集，不需要装虚拟声卡
 - **任何输出端点都能当一路**：蓝牙音箱、USB 音箱、3.5mm 接口、HDMI、USB 声卡，
   最多 8 路、可自由混合
+- **对齐范围 ±500 ms**：蓝牙 + USB/3.5mm 混用也够用，滑块下方直接显示左右绝对延迟
 - **每路独立漂移控制**：环形缓冲 + PI 重采样，实测 ±100 ppm、0 欠载、0 丢块
 - **六种一键音色预设**：原声 / 低音 / 人声 / 高音 / 清晰 / 夜间，精细参数收在高级面板
 - **声场布局**：拖动房间图摆位，按 343 m/s 自动对齐，等功率声像，环绕矩阵，最多 8 路输出

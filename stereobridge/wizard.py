@@ -404,7 +404,10 @@ class Wizard(ctk.CTkToplevel):
                            "对不上就拖「画面延迟」，直到眼睛和耳朵一致。"),
                    13, TEXT, "normal", (20, 3))
         self._text(parent, T("两只音箱同时响时，没对齐会听到「嗒嗒」两声。"
-                           "拖「左右对齐」直到合成一声——不需要敲击。"),
+                             "拖「左右对齐」直到合成一声——不需要敲击。"),
+                   11, MUTED, "normal", (0, 4))
+        self._text(parent, T("蓝牙和 USB / 3.5mm 混用时差值可能超过 200 ms，"
+                             "滑块范围是 ±500 ms。"),
                    11, MUTED, "normal", (0, 8))
 
         self._lane = tk.Canvas(parent, width=640, height=84, bg=CARD,
@@ -459,12 +462,17 @@ class Wizard(ctk.CTkToplevel):
                                    text_color=TEXT, width=88, anchor="e")
         self.al_lbl.pack(side="right")
         self.al_var = ctk.DoubleVar(value=self._align_value())
-        ctk.CTkSlider(r2, from_=-200, to=200, variable=self.al_var,
+        ctk.CTkSlider(r2, from_=-500, to=500, variable=self.al_var,
                       command=self._align_changed, height=16, corner_radius=8,
                       button_color=ACCENT, button_hover_color=ACCENT_H,
                       progress_color=ACCENT, fg_color=CARD_HI
                       ).pack(side="left", fill="x", expand=True, padx=10)
         self.al_lbl.configure(text=self._align_text(self._align_value()))
+
+        self.al_abs = ctk.CTkLabel(parent, text="", font=F(11), text_color=MUTED,
+                                   anchor="w")
+        self.al_abs.pack(anchor="w", padx=24, pady=(2, 0))
+        self._refresh_abs()
 
         self._lat_verdict = ctk.CTkLabel(parent, text="", font=F(12, "bold"),
                                          text_color=OK, justify="left", anchor="w",
@@ -484,6 +492,15 @@ class Wizard(ctk.CTkToplevel):
         except Exception:
             pass
 
+    def _refresh_abs(self) -> None:
+        """Show the absolute per-sink delay, which is what mixed transports need."""
+        try:
+            a = self.app.cfg.sinks[0].delay_ms
+            b = self.app.cfg.sinks[1].delay_ms
+            self.al_abs.configure(text=f"A {a:.0f} ms  ·  B {b:.0f} ms")
+        except Exception:
+            pass
+
     def _align_changed(self, v) -> None:
         ms = round(float(v))
         a, b = self.app.cfg.sinks[0], self.app.cfg.sinks[1]
@@ -492,6 +509,7 @@ class Wizard(ctk.CTkToplevel):
         self.app.cfg.auto_delay = False
         try:
             self.al_lbl.configure(text=self._align_text(ms))
+            self._refresh_abs()
         except Exception:
             pass
         self.app.push()

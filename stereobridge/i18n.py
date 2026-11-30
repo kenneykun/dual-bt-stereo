@@ -99,9 +99,14 @@ EN: dict[str, str] = {
     "下一步": "Next",
     "不做任何修饰，忠实还原": "No processing, faithful to the source",
     "两只音箱": "Two speakers",
+    "蓝牙和 USB / 3.5mm 混用时差值可能超过 200 ms，滑块范围是 ±500 ms。":
+        "Mixing Bluetooth with USB / 3.5 mm can need more than 200 ms; the slider goes to ±500 ms.",
     "两只音箱同时响时，没对齐会听到「嗒嗒」两声。拖「左右对齐」直到合成一声——不需要敲击。":
         "When both play together, misalignment sounds like a double click. "
         "Drag \"L/R align\" until it collapses into one — no tapping needed.",
+    "延迟差 ": "Gap of ",
+    " ms 超出上限，只能补 ": " ms exceeds the limit; correcting ",
+    " 仍差 ": " still off by ",
     "两只音箱延迟几乎一致，不需要补偿":
         "Latency already matches; no correction needed",
     "两只音箱灵敏度不同时，用这里把响度调平":

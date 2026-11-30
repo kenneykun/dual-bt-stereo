@@ -16,6 +16,7 @@ from .i18n import T
 
 MIN_TAPS = 3
 JITTER_FLOOR_MS = 45.0
+MAX_DELAY_MS = 500.0    # highest per-sink delay the sliders expose
 
 
 def estimate_offset(taps: list[float], t0: float | None,
@@ -50,10 +51,23 @@ def alignment(offset_a: float, offset_b: float, threshold_ms: float = 5.0):
 
     Only the *faster* speaker is delayed; we can never advance the slow
     one.  Returns ``(delay_a_ms, delay_b_ms, verdict)``.
+
+    Mixed transports make the gap much larger than two Bluetooth speakers
+    would: USB is ~10-30 ms, Bluetooth 150-300 ms.  So the delay is clamped
+    to what a sink actually accepts, and the verdict says so when the gap
+    does not fit.
     """
     delta = offset_a - offset_b
     if abs(delta) < threshold_ms:
         return 0.0, 0.0, T("两只音箱延迟几乎一致，不需要补偿")
+    if abs(delta) > MAX_DELAY_MS:
+        side = "B" if delta > 0 else "A"
+        overflow = abs(delta) - MAX_DELAY_MS
+        msg = (f"{T('延迟差 ')}{abs(delta):.0f}{T(' ms 超出上限，只能补 ')}"
+               f"{MAX_DELAY_MS:.0f} ms ({side}{T(' 仍差 ')}{overflow:.0f} ms)")
+        if delta > 0:
+            return 0.0, MAX_DELAY_MS, msg
+        return MAX_DELAY_MS, 0.0, msg
     if delta > 0:                       # A is slower -> hold B back
         return 0.0, round(delta, 1), \
             f"{T('左 A 比右 B 慢 ')}{delta:.0f}{T(' ms → 把右 B 延后 ')}{delta:.0f}{T(' ms 对齐')}"
