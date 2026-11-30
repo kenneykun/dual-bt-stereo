@@ -286,11 +286,14 @@ class Bridge:
             "trim_db": 0.0,
             # three-band level in dB, for the main-screen meter
             "bands": [-90.0, -90.0, -90.0],
+            "spectrum": [-90.0] * 64,
         }
 
     # -- spectrum --------------------------------------------------------
+    SPECTRUM_BINS = 64
+
     def _prepare_bands(self) -> None:
-        """Window and bin ranges for the three-band meter (low / mid / high)."""
+        """Window and bin ranges for the three bands and the 64-bin spectrum."""
         n = int(self.block)
         self._band_window = np.hanning(n).astype(np.float32)
         freqs = np.fft.rfftfreq(n, 1.0 / self.sr)
@@ -305,16 +308,36 @@ class Bridge:
         self._band_scale = 4.0 / (n * n)
         self._bands = [-90.0, -90.0, -90.0]
 
+        # log-spaced slices for the waterfall: equal musical width per row
+        log_edges = np.geomspace(40.0, 16000.0, self.SPECTRUM_BINS + 1)
+        idx = np.searchsorted(freqs, log_edges)
+        self._spec_slices = []
+        for i in range(self.SPECTRUM_BINS):
+            lo = int(idx[i])
+            hi = max(lo + 1, int(idx[i + 1]))
+            hi = min(hi, freqs.size)
+            self._spec_slices.append((lo, hi))
+        self._spec = [-90.0] * self.SPECTRUM_BINS
+        if hasattr(self, "cap_state"):
+            self.cap_state["spectrum"] = list(self._spec)
+
     def _update_bands(self, data: np.ndarray) -> None:
         mono = data.mean(axis=1)
-        spec = np.abs(np.fft.rfft(mono * self._band_window)) ** 2
+        power = np.abs(np.fft.rfft(mono * self._band_window)) ** 2
         for i, (lo, hi) in enumerate(self._band_slices):
-            power = float(spec[lo:hi].mean()) * self._band_scale
-            db = 10.0 * float(np.log10(power + 1e-12))
+            val = float(power[lo:hi].mean()) * self._band_scale
+            db = 10.0 * float(np.log10(val + 1e-12))
             # fast attack, slow release -- reads as a meter rather than noise
             prev = self._bands[i]
             self._bands[i] = db if db > prev else prev + (db - prev) * 0.18
         self.cap_state["bands"] = [round(v, 1) for v in self._bands]
+
+        for i, (lo, hi) in enumerate(self._spec_slices):
+            val = float(power[lo:hi].mean()) * self._band_scale
+            db = 10.0 * float(np.log10(val + 1e-12))
+            prev = self._spec[i]
+            self._spec[i] = db if db > prev else prev + (db - prev) * 0.35
+        self.cap_state["spectrum"] = [round(v, 1) for v in self._spec]
 
     # -- lifecycle -------------------------------------------------------
     @property

@@ -9,6 +9,8 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Waterfall spectrogram** on the Monitor page: a scrolling time/frequency heatmap with a
+  log frequency axis, instead of three bars
 - **Paged main window**: a Monitor page with a three-band live spectrum (peak hold)
   and a Controls page for devices, presets and levels
 - **One calibration button**: *Align & level* measures timing and loudness in one
@@ -88,6 +90,7 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **监听页换成瀑布频谱图**：时间 × 频率的热力图，对数频率轴，取代原来的三根柱子
 - **主界面分页**：默认「监听」页是三频实时频谱（带峰值保持），「控制」页放设备、音色、音量
 - **校准合并成一个按钮**：「对齐校准」一次同时测量时间差和响度差并都补偿掉
 - **校准更快**：一遍 5 个音就能采信（音符之间自洽即可），常见情况约 11 秒，不再放三遍

@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import atexit
 import math
+
+import numpy as np
 import time
 import tkinter as tk
 import threading
 import traceback
 
 import customtkinter as ctk
+from PIL import Image, ImageTk
 
 from . import bt as bt_mod
 from . import config, devices, presets
@@ -1256,56 +1259,134 @@ class App(ctk.CTk):
         except Exception:
             pass
 
+    # -- monitor page: scrolling waterfall ---------------------------------
+    _VIZ_COLS = 320            # time slices kept in history
+    _DB_FLOOR = -78.0
+    _DB_CEIL = -12.0
+
     def _build_monitor(self) -> None:
         page = self.page_monitor
         card = ctk.CTkFrame(page, fg_color=CARD, corner_radius=18)
         card.pack(fill="both", expand=True, padx=26, pady=9)
-        ctk.CTkLabel(card, text=T("采集频谱"), font=F(15, "bold"),
-                     text_color=TEXT).pack(anchor="w", padx=20, pady=(16, 0))
-        self.spec = tk.Canvas(card, height=300, bg=CARD, highlightthickness=0)
-        self.spec.pack(fill="both", expand=True, padx=16, pady=(4, 8))
-        self.spec.bind("<Configure>", lambda _e: self._draw_spectrum([-90.0] * 3))
-        self.spec_status = ctk.CTkLabel(card, text="", font=F(12),
+
+        head = ctk.CTkFrame(card, fg_color="transparent")
+        head.pack(fill="x", padx=20, pady=(16, 4))
+        ctk.CTkLabel(head, text=T("采集频谱"), font=F(15, "bold"),
+                     text_color=TEXT).pack(side="left")
+        self.spec_peak = ctk.CTkLabel(head, text="", font=F(12), text_color=MUTED)
+        self.spec_peak.pack(side="right")
+
+        self.viz = tk.Canvas(card, bg=CARD, highlightthickness=0, height=420)
+        self.viz.pack(fill="both", expand=True, padx=16, pady=(2, 6))
+        self.viz.bind("<Configure>", self._viz_resize)
+
+        self.spec_status = ctk.CTkLabel(card, text="", font=F(11),
                                         text_color=MUTED, anchor="w")
-        self.spec_status.pack(anchor="w", padx=20, pady=(0, 16))
-        self._band_hold = [-90.0, -90.0, -90.0]
+        self.spec_status.pack(anchor="w", padx=20, pady=(0, 14))
 
-    _BAND_NAMES = ("LOW", "MID", "HIGH")
-    _BAND_RANGES = ("20–250 Hz", "250–2k", "2k–16k")
-    _BAND_COLOURS = ("#4f8cff", "#5ad1a5", "#c58bff")
+        self._viz_lut = self._make_lut()
+        self._viz_hist = np.full((bridge_bins := 64, self._VIZ_COLS),
+                                 self._DB_FLOOR, dtype=np.float32)
+        self._viz_photo = None
+        self._viz_size = (0, 0)
+        self._viz_tick()
 
-    def _draw_spectrum(self, bands) -> None:
-        c = getattr(self, "spec", None)
+    @staticmethod
+    def _make_lut() -> np.ndarray:
+        """Dark blue -> teal -> amber ramp, the usual waterfall palette."""
+        stops = ((0.00, (8, 10, 20)), (0.20, (20, 40, 110)),
+                 (0.42, (0, 110, 170)), (0.62, (40, 190, 150)),
+                 (0.80, (250, 190, 60)), (1.00, (255, 245, 210)))
+        lut = np.zeros((256, 3), dtype=np.uint8)
+        for i in range(256):
+            t = i / 255.0
+            for k in range(len(stops) - 1):
+                t0, c0 = stops[k]
+                t1, c1 = stops[k + 1]
+                if t0 <= t <= t1:
+                    f = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
+                    lut[i] = [int(c0[j] + (c1[j] - c0[j]) * f) for j in range(3)]
+                    break
+        return lut
+
+    def _viz_resize(self, event=None) -> None:
+        if event is not None:
+            self._viz_size = (max(64, event.width), max(64, event.height))
+        self._viz_photo = None
+        self._draw_freq_labels()
+
+    def _draw_freq_labels(self) -> None:
+        c = getattr(self, "viz", None)
         if c is None:
             return
-        try:
-            w = c.winfo_width() or 600
-            h = c.winfo_height() or 300
-        except Exception:
+        w, h = self._viz_size
+        if w < 32 or h < 32:
             return
-        c.delete("all")
-        floor, ceil = -60.0, 0.0
-        gap = 24
-        bar_w = max(24, (w - gap * 4) / 3.0)
-        for i, db in enumerate(bands):
-            level = max(0.0, min(1.0, (db - floor) / (ceil - floor)))
-            hold = max(0.0, min(1.0, (self._band_hold[i] - floor) / (ceil - floor)))
-            x0 = gap + i * (bar_w + gap)
-            x1 = x0 + bar_w
-            top = 20
-            bottom = h - 26
-            height = (bottom - top) * level
-            hold_y = bottom - (bottom - top) * hold
-            c.create_rectangle(x0, top, x1, bottom, fill=CARD_HI, outline=LINE)
-            if height > 1:
-                c.create_rectangle(x0 + 2, bottom - height, x1 - 2, bottom,
-                                   fill=self._BAND_COLOURS[i], outline="")
-            c.create_line(x0, hold_y, x1, hold_y, fill=TEXT, width=2)
-            c.create_text((x0 + x1) / 2, h - 12,
-                          text=f"{self._BAND_NAMES[i]}  {self._BAND_RANGES[i]}",
-                          fill=MUTED, font=(FAMILY, 10))
-            c.create_text((x0 + x1) / 2, top + 12,
-                          text=f"{db:.0f} dB", fill=TEXT, font=(FAMILY, 10, "bold"))
+        c.delete("grid")
+        for freq in (60, 250, 1000, 4000, 16000):
+            t = (np.log10(freq) - np.log10(40)) / (np.log10(16000) - np.log10(40))
+            y = h - 6 - t * (h - 12)
+            c.create_line(0, y, w, y, fill="#2a2f3a", tags="grid")
+            label_y = min(max(y - 8, 10), h - 10)
+            c.create_text(6, label_y, anchor="w", text=f"{freq} Hz",
+                          fill="#8d97a8", font=(FAMILY, 9), tags="grid")
+
+    def _viz_tick(self) -> None:
+        try:
+            running = self.bridge is not None and self.bridge.running
+            spectrum = None
+            peak = 0.0
+            if running:
+                cap = self.bridge.stats()["capture"]
+                if cap.get("connected"):
+                    spectrum = cap.get("spectrum")
+                    peak = float(cap.get("peak") or 0.0)
+            if spectrum is None:
+                spectrum = [self._DB_FLOOR] * 64
+
+            # scroll one column left and append the newest slice
+            self._viz_hist[:, :-1] = self._viz_hist[:, 1:]
+            self._viz_hist[:, -1] = np.clip(spectrum, self._DB_FLOOR, self._DB_CEIL)
+            self._render_waterfall()
+
+            if hasattr(self, "spec_peak"):
+                if running:
+                    self.spec_peak.configure(text=f"{T('输入峰值 ')}{peak:.2f}",
+                                             text_color=MUTED)
+                    self.spec_status.configure(
+                        text=f"{T('监听源  ')}{self.cfg.tap_device_name}")
+                else:
+                    self.spec_peak.configure(text=T("未启动"), text_color=WARN)
+                    self.spec_status.configure(text="")
+        except Exception:
+            pass
+        try:
+            self.after(40, self._viz_tick)
+        except Exception:
+            pass
+
+    def _render_waterfall(self) -> None:
+        c = getattr(self, "viz", None)
+        if c is None:
+            return
+        w, h = self._viz_size
+        if w < 32 or h < 32:
+            return
+        span = self._DB_CEIL - self._DB_FLOOR
+        idx = ((self._viz_hist - self._DB_FLOOR) / span * 255.0)
+        idx = np.clip(idx, 0, 255).astype(np.uint8)
+        # rows are frequency (bass at the bottom after the flip), columns time
+        rgb = self._viz_lut[idx[::-1]]              # (64 rows, cols, 3)
+        img = Image.fromarray(np.ascontiguousarray(rgb)).resize(
+            (w, h), Image.BILINEAR)
+        if self._viz_photo is None:
+            self._viz_photo = ImageTk.PhotoImage(img)
+            c.delete("water")
+            c.create_image(0, 0, anchor="nw", image=self._viz_photo,
+                           tags="water")
+            c.tag_lower("water")
+        else:
+            self._viz_photo.paste(img)
 
     def _build_header(self) -> None:
         head = ctk.CTkFrame(self, fg_color="transparent")
@@ -1935,14 +2016,6 @@ class App(ctk.CTk):
                         parts.append(f"{side} {s['fill_ms']:.0f}ms / "
                                      f"{s['ratio_ppm']:+.0f}ppm")
                 self.lbl_state.configure(text="   ·   ".join(parts), text_color=MUTED)
-
-            if hasattr(self, "spec"):
-                if bands is None:
-                    self._band_hold = [-90.0, -90.0, -90.0]
-                else:
-                    for i, db in enumerate(bands):
-                        self._band_hold[i] = max(db, self._band_hold[i] - 1.2)
-                self._draw_spectrum(bands or [-90.0, -90.0, -90.0])
 
             if self.advanced is not None and self.advanced.winfo_exists():
                 self.advanced.refresh_status(st if running else None)
