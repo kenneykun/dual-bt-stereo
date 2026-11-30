@@ -712,6 +712,15 @@ class Wizard(ctk.CTkToplevel):
         self._t0 = t + LEAD_IN
 
     # -- 麦克风自动测量 --------------------------------------------------
+    def _unmute_sinks(self) -> None:
+        """Make sure both channels are audible again after a measurement."""
+        try:
+            for s in self.app.cfg.sinks:
+                s.mute = False
+            self.app.push()
+        except Exception:
+            pass
+
     def _mic_measure(self) -> None:
         if getattr(self, "_measuring", False):
             return
@@ -724,7 +733,10 @@ class Wizard(ctk.CTkToplevel):
             self._err.set(T("没有可用的麦克风"))
             return
 
-        self._stop_loop()
+        # stop the loop WITHOUT muting: the measurement plays through the
+        # sinks, and a muted sink is a silent one
+        self._stop_loop(mute=False)
+        self._unmute_sinks()
         self._measuring = True
         self._measure_result = None
         if getattr(self, "_lat_simple", False):
@@ -765,6 +777,7 @@ class Wizard(ctk.CTkToplevel):
             return
         res = self._measure_result
         self._measuring = False
+        self._unmute_sinks()
         simple = getattr(self, "_lat_simple", False)
         if simple:
             self.big_btn.configure(state="normal", text=T("重新测量"))
