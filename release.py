@@ -130,7 +130,7 @@ def main() -> int:
     rel = json.loads(api(
         f"https://api.github.com/repos/{REPO}/releases/tags/{args.tag}", token)[1])
     asset = next(a for a in rel["assets"] if a["name"] == ASSET_NAME)
-    label = f"双蓝牙立体声 {args.tag} (Windows x64)"
+    label = f"双蓝牙立体声 / Dual Bluetooth Stereo {args.tag} (Windows x64)"
     api(asset["url"], token, "PATCH",
         json.dumps({"label": label}, ensure_ascii=False).encode("utf-8"),
         "application/json; charset=utf-8")

@@ -1,3 +1,39 @@
+Two Bluetooth speakers as one real left/right stereo pair. Windows 10/11, single exe, no
+Python install, no virtual audio driver.
+
+## Highlights
+
+- **WASAPI loopback capture** — records from a muted local endpoint, so there is no virtual
+  sound card to install
+- **Independent drift control per sink** — ring buffer + PI-controlled resampling; measured
+  ±100 ppm, 0 underruns, 0 dropped blocks
+- **Six one-click presets** — Flat / Bass / Vocal / Treble / Clarity / Night, with the fine
+  controls kept in the advanced panel
+- **Room layout** — drag speakers on a floor plan, automatic alignment at 343 m/s,
+  equal-power panning, surround matrix, up to 8 outputs
+- **First-run wizard** — tap device → two speakers → level check (synthesised music) →
+  latency calibration, 6 steps
+- **Latency calibration** — manual by design: align by ear with live sliders, or use the
+  optional tap-based estimate as a starting point
+- **Tray** — closing the window leaves the bridge running
+
+## Usage
+
+1. Double-click `DualBTStereo.exe`
+2. In the wizard, pick the tap device and the two speakers, then align them
+3. Back in the main window, click *Set as default output*, then *Start*
+
+## Notes
+
+- Windows may warn about an unknown publisher on first run: *More info → Run anyway*
+- The single-file exe unpacks on start, about 2–3 s
+- Bluetooth's inherent latency cannot be removed; video needs a player-side delay
+- Calibration measures the **difference** between the two speakers, not absolute latency
+
+Full documentation: [README](README.md) · [简体中文](README.zh-CN.md)
+
+---
+
 把两只蓝牙音箱拼成一对真正的左右声道。Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动。
 
 ## 亮点
@@ -6,14 +42,14 @@
 - **每路独立漂移控制**：环形缓冲 + PI 重采样，实测 ±100 ppm、0 欠载、0 丢块
 - **六种一键音色预设**：原声 / 低音 / 人声 / 高音 / 清晰 / 夜间，精细参数收在高级面板
 - **声场布局**：拖动房间图摆位，按 343 m/s 自动对齐，等功率声像，环绕矩阵，最多 8 路输出
-- **首次使用向导**：监听源 → 两只音箱 → 试音（合成音乐）→ 敲击法延迟校准，共 6 步
-- **敲击法延迟校准**：两只音箱各打 6 拍，跟着敲空格；人的反应偏差两轮抵消，只补偿真实差值
+- **首次使用向导**：监听源 → 两只音箱 → 试音（合成音乐）→ 延迟校准，共 6 步
+- **延迟校准**：手动优先——边听边拖滑块对齐；敲击法测量作为可选的起点
 - **系统托盘**：关窗口只是缩到托盘，音频桥继续跑
 
 ## 使用
 
 1. 双击 `DualBTStereo.exe`
-2. 向导里选监听源和两只音箱，跟着节拍敲几下完成延迟校准
+2. 向导里选监听源和两只音箱，把它们对齐
 3. 回到主界面点「设为默认输出」，再点「启动」
 
 ## 注意
@@ -23,4 +59,4 @@
 - 蓝牙的固有延迟无法消除，看视频需要播放器侧做补偿
 - 延迟校准测的是**两只音箱之间的差值**，不是绝对延迟
 
-完整说明见 README。
+完整说明见 [README](README.md) · [简体中文](README.zh-CN.md)

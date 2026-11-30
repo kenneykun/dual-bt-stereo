@@ -1,453 +1,506 @@
-# 双蓝牙立体声
+**English** &#183; [简体中文](README.zh-CN.md)
 
-把两只蓝牙音箱拼成一对真正的左右声道音箱。Windows 10 / 11 可用，
-**单个 exe，不需要装 Python，也不需要虚拟声卡驱动**。
+# Dual Bluetooth Stereo
 
-![主界面](界面截图.png)
+Turn two Bluetooth speakers into a real left/right stereo pair on Windows 10 / 11.
+**One exe. No Python install, no virtual audio driver.**
+
+![Main window](界面截图.png)
 
 ---
 
-## 为什么需要它
+## Why this exists
 
-Windows 本身**没有**"两台蓝牙设备同时独立出声"的能力：
+Windows has **no** way to send independent audio to two Bluetooth devices at once:
 
-- 系统同一时刻只允许一个默认播放设备；
-- Win11 24H2 的 LE Audio「共享音频」是把**同一路混音**广播给多个设备，不是左右分离；
-- 蓝牙协议（A2DP）里根本没有"左声道发 A、右声道发 B"这种语义。
+- only one default playback device can be active at a time;
+- the LE Audio "shared audio" feature in Win11 24H2 broadcasts **the same mix** to several
+  devices — it does not split left and right;
+- the Bluetooth profile itself (A2DP) has no notion of "left to A, right to B".
 
-所以任何方案的本质都一样：**在软件里把左右拆开，再分别推给两个输出端点**。
-这个程序负责这件事，并且把拆开之后的参数开放给你。
+So every possible approach comes down to the same thing: **split left and right in software,
+then push each side to a separate output endpoint**. This program does exactly that, and
+exposes the parameters it uses along the way.
 
 ```
- Windows 应用 / 浏览器 / 播放器
+ Windows apps / browser / player
             │
             ▼
  ┌──────────────────────────┐
- │ 系统默认输出 = 监听源设备 │  ← 一个本地输出（HDMI/板载），被静音
- │ （WASAPI Loopback 采集）  │     所以本地不会有声音
+ │ default output = tap dev │  ← a local output (HDMI / onboard), muted
+ │ (WASAPI loopback)        │     so nothing is heard locally
  └────────────┬─────────────┘
-              │  48 kHz / float32 / 立体声
+              │  48 kHz / float32 / stereo
               ▼
         ┌───────────┐
-        │  分路缓冲  │  每路一个环形缓冲 + 独立漂移控制器
+        │  splitter │  one ring buffer + drift controller per sink
         └──┬─────┬──┘
            │     │
      ┌─────▼─┐ ┌─▼─────┐
-     │ 左声道 │ │ 右声道 │   音色预设 → 极性 → EQ → 增益 → 延迟 → 软限幅
+     │ left  │ │ right │   preset → polarity → EQ → gain → delay → soft clip
      └───┬───┘ └───┬───┘
          ▼         ▼
-     Redmi音箱   小爱音箱
+    speaker A   speaker B
 ```
 
 ---
 
-## 快速开始
+## Quick start
 
-1. 到右侧 **Releases** 下载 `DualBTStereo.exe`（列表里显示为「双蓝牙立体声」），双击运行
-   （也可以自己跑 `build.bat` 打包；首次运行 Windows 可能提示"未知发布者"，
-   点"更多信息 → 仍要运行"即可）
-2. 首次启动会自动弹出 **设置向导**，按提示选监听源、两只音箱、试音确认，三分钟走完
-3. 回到主界面点 **「设为默认输出」** —— 所有应用的声音要先流进监听源
-4. 点 **「启动」**，然后就可以关掉窗口了（会缩到托盘继续工作）
+1. Grab `DualBTStereo.exe` from **Releases** and double-click it.
+   (You can also build it yourself with `build.bat`. Windows may warn about an unknown
+   publisher on first run — click *More info → Run anyway*.)
+2. The **setup wizard** opens on first launch: pick the tap device, pick the two speakers,
+   confirm each one plays. Takes about three minutes.
+3. Back in the main window, click **Set as default output** — every application's audio has
+   to flow into the tap device first.
+4. Click **Start**, then close the window if you like — it keeps running in the tray.
 
 ---
 
-## 首次使用向导
+## First-run wizard
 
-![初次设置](初次设置.png)
+![Setup wizard](初次设置.png)
 
-第一次启动会自动打开，六步：
+Opens automatically on first launch. Six steps:
 
-| 步骤 | 做什么 |
+| Step | What it does |
 |---|---|
-| **欢迎** | 列出前提：音箱已配对、当前没在放别的音频、有一个本地输出 |
-| **监听源** | 选一个本地输出（板载 / 显示器 HDMI），程序会静音它后再采集 |
-| **两只音箱** | 指定哪只是左、哪只是右，可一键互换 |
-| **试音校准** | 左/右各放一声（音高不同，方便分辨），确认两边都响；「交替试听」帮你把响度调平；声音反了就点互换 |
-| **延迟校准** | 跟着节拍敲 8 下，量出两只音箱的延迟差并自动补偿（见下） |
-| **完成** | 可选"启动后最小化到托盘"，点完成即开始工作 |
+| **Welcome** | Lists the prerequisites: speakers already paired, nothing else playing, one local output available |
+| **Tap device** | Pick a local output (onboard / monitor HDMI); the app mutes it and captures from it |
+| **Two speakers** | Choose which one is left and which is right, with a one-click swap |
+| **Level check** | Plays each side (different pitch, so you can tell them apart). *Alternate* helps you balance loudness; swap if the sides are reversed |
+| **Latency** | Align the two speakers by ear, with an optional automatic estimate (see below) |
+| **Done** | Optionally minimise to tray on start; finishing starts the bridge |
 
-中途关掉不会标记完成，`setup_complete` 仍是 `false`，下次启动还会问你。
-想重来一遍：**高级设置 → 重新引导**。
+Closing the wizard early does **not** mark setup complete — `setup_complete` stays `false`
+and you'll be asked again next launch. To redo it: **Advanced → Run wizard again**.
 
-### 延迟校准：手动优先
+### Latency calibration: manual first
 
-![延迟校准](延迟校准.png)
+![Latency calibration](延迟校准.png)
 
-两只蓝牙音箱的延迟通常不一样，差几十毫秒声像就歪。这一步的核心是**让你自己听、自己调**，
-而不是把结果交给一次测量——测量会受手速、注意力、当下的系统调度影响，测偏了你还没法修。
+Two Bluetooth speakers rarely have the same latency, and a few tens of milliseconds of
+mismatch is enough to pull the stereo image apart. The point of this step is that **you
+listen and you adjust** — not that a measurement decides for you. A measurement is affected
+by your reaction time, your attention and whatever the system is doing right then, and when
+it lands wrong you have no way to correct it.
 
-界面上有两个滑块，都能边听边拖，效果实时生效：
+There are two sliders, both live while audio is playing:
 
-| 滑块 | 用途 | 怎么调 |
+| Slider | What it fixes | How to use it |
 |---|---|---|
-| **画面延迟** | 让拍点和声音对齐 | 点「单箱节拍」，拍点撞上竖线的那一刻应该正好听到「嗒」。听早了就加大，听晚了就减小 |
-| **左右对齐** | 让两只音箱同步 | 点「双箱同步」，两只同时发声。没对齐会听见「嗒嗒」两声（flam），拖到合成一声为止 |
+| **Visual delay** | Beat marker vs. what you hear | Hit *Single speaker*, and the marker should reach the line exactly when you hear the click. Too early → raise it; too late → lower it |
+| **Left/right align** | The two speakers relative to each other | Hit *Both speakers*; they play the same click together. Misalignment sounds like a double click (flam) — drag until it collapses into one |
 
-「双箱同步」用的是**同一声源同时推给两只音箱**：这里没有"先左后右"的参照，
-只有一只对准另一只的相位差，所以靠耳朵听"两声变一声"比任何数字都直观。
-负值表示 A 晚、正值表示 B 晚，滑块自己会显示成「B 晚 30 ms」这样的文字。
+*Both speakers* pushes **one source into both outputs at the same instant**. There is no
+"left, then right" reference here — only the phase difference between the two, which is why
+listening for "two clicks becoming one" is far more reliable than reading a number.
+Negative values delay A, positive ones delay B, and the slider labels it directly
+("B late 30 ms").
 
-**「自动估算」是可选的起点，不是必经步骤。** 它会按下面的方式给出一组初始值，
-你确认后再手动微调——如果你完全不用它，校准一样能完成。
+**Automatic estimate is an optional starting point, not a required step.** It fills in both
+sliders; you then fine-tune by ear. You can skip it entirely and still calibrate.
 
 <details>
-<summary>自动估算的原理（点开）</summary>
+<summary>How the automatic estimate works</summary>
 
-没有回环麦克风就没有绝对参考，所以只能用**唯一可用的参考——你自己**：
+With no loopback microphone there is no absolute reference, so the only available reference
+is **you**:
 
-1. 一只音箱按 **60 BPM** 打 6 下拍子，先有 1.2 秒预备拍；屏幕上的拍点从左滑向竖线，
-   滑到线的那一刻就是一拍；
-2. 你跟着敲空格（或点大按钮）；
-3. 程序把每次敲击和最近的拍子对齐，得到"延迟 + 你的反应偏差"；
-4. 换另一只音箱再走一遍。
+1. one speaker plays 6 beats at **60 BPM** after a 1.2 s count-in; a marker slides toward a
+   fixed line on screen, and reaching the line marks the beat;
+2. you tap space (or the big button) along with it;
+3. each tap is matched to the nearest beat, giving "latency + your reaction bias";
+4. repeat for the other speaker.
 
-> 为什么是 60 BPM：拍点间隔必须大于**两倍**的总延迟，否则"最近的一拍"会对到下一拍上去，
-> 测出来的数会绕一圈。实测这条链路的软件延迟约 **79 ms**（缓冲、引擎、声道路由），
-> 加上蓝牙射频 100–250 ms，总计约 180–330 ms；1 秒的间隔（半周期 500 ms）留足了余量。
+> Why 60 BPM: the beat interval has to be more than **twice** the total latency, otherwise
+> "the nearest beat" can snap to the wrong one and the result wraps around. Measured
+> software latency on this path is about **79 ms** (buffer, engine, routing), plus
+> 100–250 ms of Bluetooth radio, so roughly 180–330 ms end to end. A 1 s interval leaves
+> plenty of margin.
 
-单次结果**不是**音箱的绝对延迟——里面混着你自己的敲击习惯。但那个偏差是**人**的属性，
-两轮几乎一样，相减时抵消掉，剩下的就是两只音箱真正的差值。这也正是它能当起点用的原因。
+A single result is **not** the speaker's absolute latency — it includes your own tapping
+habit. But that bias belongs to **you**, is nearly identical across both passes, and cancels
+when the two are subtracted. What's left is the real difference between the speakers, which
+is exactly why it works as a starting point.
 
-实现上会把明显离谱的敲击剔掉（中位数 + MAD），有效敲击不足 3 次就提示重来。
-结果出来后，两只音箱的延迟差会写进「左右对齐」滑块，平均延迟会预置成「画面延迟」，
-你可以在此基础上继续手动修。
+Outliers are discarded (median + MAD), and fewer than 3 valid taps asks you to retry. The
+resulting difference goes into the *Left/right align* slider and the average latency is
+pre-filled into *Visual delay*.
 
 </details>
 
-### 测试音频
+### Test audio
 
-「试音」放的不是单调的哔声，而是一段**运行时合成的** Am–F–C–G 和弦循环
-（琶音 + 低音 + 轻鼓点，约 4.8 秒）。这样做的好处是不用往仓库里塞音频文件、
-也没有任何授权问题，而且左右声像有差异，顺便能听出立体声是否正常。
-节拍器用的是短促的木鱼式敲击，不是正弦波。
+The test sound is not a bare sine — it's a **runtime-synthesised** Am–F–C–G chord loop
+(arpeggio + bass + light percussion, ~4.8 s). Nothing binary goes into the repo, there are
+no licensing questions, and the stereo content makes channel problems audible. The metronome
+uses a short woodblock-style click rather than a sine tone.
 
-想换成自己的素材：把 `test_music.wav` 放到 exe 同目录（或 `assets/` 下），
-程序会自动改用它——16-bit PCM，任意采样率，会自动转成 48 kHz 立体声。
-
----
-
-## 常驻托盘
-
-主界面右上角的 X **不是退出，是缩到托盘** —— 音频桥继续跑，这是这个程序最常用的状态。
-
-托盘图标（右键）：
-
-- **显示主界面**（左键单击也行）
-- **启动 / 停止音频桥**
-- **声场布局** / **高级设置**（直接跳转）
-- **退出** —— 真正的退出，会还原默认设备、监听源音量和静音状态
-
-第一次缩到托盘会弹一条通知说明。全新的托盘图标默认进 Windows 的溢出区（`^`），
-想让它常驻就把它拖到任务栏上。
-
-> 如果系统里托盘不可用（极少数精简系统），X 会退化成普通关闭，程序不会"消失不见"。
+To use your own material, drop `test_music.wav` next to the exe (or into `assets/`).
+16-bit PCM, any sample rate; it is converted to 48 kHz stereo automatically.
 
 ---
 
-现在播放任何音频，左声道从 A 出、右声道从 B 出。
-关闭程序时会自动把默认设备和静音状态还原。
+## Tray
+
+The X in the top-right **minimises to the tray — it does not quit**. The bridge keeps
+running; this is the normal state for this app.
+
+Tray menu (right-click):
+
+- **Show window** (left-click also works)
+- **Start / stop the bridge**
+- **Room layout** / **Advanced settings** (opens them directly)
+- **Quit** — a real quit: restores the default device, the tap device volume and its mute state
+
+The first time it minimises to tray a notification explains this. New tray icons land in the
+Windows overflow area (`^`) by default; drag it onto the taskbar to keep it visible.
+
+> If the tray is unavailable (very stripped-down Windows installs), X falls back to a normal
+> close so the app can never "vanish".
 
 ---
 
-## 能连多少只蓝牙音箱？
+Anything playing now comes out of A on the left and B on the right. Quitting restores the
+default device and mute state automatically.
 
-分三层看，答案不一样：
+---
 
-| 层 | 上限 | 卡在哪 |
+## How many Bluetooth speakers?
+
+It depends which layer you ask about:
+
+| Layer | Limit | What binds |
 |---|---|---|
-| 蓝牙协议 | **7** | 一个 piconet 最多 7 个活跃从设备（[BT 4.2 规范](https://android.googlesource.com/platform/compatibility/cdd/+/870886abbd243df54d8188de401b8a6b0114328f)） |
-| 带宽 | **3–4** | SBC 每路约 328 kbps，5 路就要 1.64 Mbps，已经贴着 EDR 的天花板 |
-| Windows 实际 | **2–3** | 微软栈对同时多路 A2DP 没有承诺，很看适配器；本机的 CSR8510 跑 2 路已是极限 |
+| Bluetooth itself | **7** | one piconet supports at most 7 active slaves ([BT 4.2 spec](https://android.googlesource.com/platform/compatibility/cdd/+/870886abbd243df54d8188de401b8a6b0114328f)) |
+| Bandwidth | **3–4** | SBC is ~328 kbps per stream; five streams need 1.64 Mbps, right at the EDR ceiling |
+| Windows in practice | **2–3** | Microsoft's stack makes no promises about concurrent A2DP streams and it depends heavily on the adapter; on this machine a CSR8510 handles 2 and that's it |
 
-本机实测两路稳定（连续 8 秒 0 欠载、0 丢块），第三路就没有把握了。
+Measured here: two streams are stable (8 s continuous, 0 underruns, 0 dropped blocks).
+A third is not something I'd promise.
 
-**软件本身不设限**：程序支持最多 8 路输出，也接受 HDMI、USB 声卡这类非蓝牙端点。
-所以真要"很多只"，正确姿势是**混合输出**——2 只蓝牙 + HDMI + 几个 USB 小音箱，
-既有数量，又不用挤爆蓝牙带宽。
+**The software itself imposes no limit** — it supports up to 8 outputs and accepts non-Bluetooth
+endpoints such as HDMI and USB sound cards. For "many speakers", the sane approach is a **mixed
+setup**: two Bluetooth plus HDMI plus a few USB speakers. You get the count without saturating
+the Bluetooth link.
 
-想突破蓝牙这一层只有一条路：**LE Audio / Auracast**。它是广播，
-官方口径是"无限多个接收端"（[Bluetooth SIG](https://www.bluetooth.com/learn-about-bluetooth/feature-enhancements/le-audio/)）。
-代价是 Win11 24H2 + 支持 LE Audio 的适配器 + 支持 LE Audio 的音箱。
+The only way past the Bluetooth limit is **LE Audio / Auracast**, which is broadcast — the
+official line is "an unlimited number of receivers"
+([Bluetooth SIG](https://www.bluetooth.com/learn-about-bluetooth/feature-enhancements/le-audio/)).
+The cost is Win11 24H2, an LE-Audio-capable adapter and LE-Audio-capable speakers.
 
 ---
 
-## 主界面
+## Main window
 
-日常只需要这一屏：
+Day to day you only need this screen:
 
-- **设备**：监听源、左声道、右声道各一个下拉框；蓝牙设备会自动标 `[蓝牙]`。
-- **音色预设**：一行六个按钮，点一下就应用到对应声道。
-- **音量与对齐**：两只音箱的响度平衡（灵敏度不同的音箱靠它调平）。
-- **状态条**：采集电平、每路的缓冲水位与漂移补偿量、欠载计数。
+- **Devices** — one dropdown each for tap device, left and right; Bluetooth devices are tagged `[BT]`.
+- **Presets** — a row of six buttons, applied to the selected channel.
+- **Level & alignment** — loudness balance between the two speakers (speakers differ in sensitivity).
+- **Status bar** — capture level, per-sink buffer fill and drift correction, underrun counts.
 
-### 音色预设
+### Sound presets
 
-预设是**整份 EQ 快照**，切换不会叠加；音量由主界面的滑块单独负责，预设不会动它。
+A preset is a **whole EQ snapshot**; switching never stacks. Volume is owned by the main
+sliders and is untouched by presets.
 
-| 预设 | 做了什么 | 适合 |
+| Preset | What it does | Good for |
 |---|---|---|
-| **原声** | 不做任何修饰 | 默认，忠实还原 |
-| **低音** | 低频 +6 dB @100 Hz，高频 +0.5 | 鼓点、电子、电影 |
-| **人声** | 中频 +5 dB @1.6 kHz，低频 −2，高频 +1.5 | 播客、网课、人声为主的歌 |
-| **高音** | 高频 +6 dB @6.5 kHz，低频 −1 | 弦乐、女声、想要"通透" |
-| **清晰** | 中频 +2.5 @3 kHz，高频 +3，低频 −2.5 | 糊、闷、听不清台词 |
-| **夜间** | 低频 −6，高频 −3，90 Hz 高通 | 晚上不想吵到人 |
+| **Flat** | No processing | Default, faithful |
+| **Bass** | +6 dB low shelf at 100 Hz, +0.5 high | Drums, electronic, film |
+| **Vocal** | +5 dB mid at 1.6 kHz, −2 low, +1.5 high | Podcasts, lectures, voice-led music |
+| **Treble** | +6 dB high at 6.5 kHz, −1 low | Strings, female vocals, "airiness" |
+| **Clarity** | +2.5 mid at 3 kHz, +3 high, −2.5 low | Muffled dialogue you can't follow |
+| **Night** | −6 low, −3 high, 90 Hz high-pass | Late-night listening |
 
-打开 **左右联动** 时，改一边会同步到另一边；关掉就可以两边用不同音色
-（比如主音箱走低音、副音箱走人声）。
-
----
-
-## 高级设置
-
-主界面右下角 **「高级设置」** 打开独立面板，这里才是"混音台"：
-
-![高级设置](高级设置.png)
-
-每路独立：音量、延迟、目标缓冲、高通、三段 EQ、静音、反相，
-外加全局的采样率 / 块大小 / 最大漂移补偿 / **输入增益**。手动改过 EQ 后，预设按钮会自动变成"未选中"状态。
-
-> 监听源的音量在运行期间会被锁定到 **100 %**，退出时还原。
-> 原因是 Windows 的音量曲线是每设备一条的非线性曲线——本机实测 100 % 时 loopback 有 **+7 dB**，
-> 50 % 时却是 **−7 dB**，差 14 dB 且不可预测。锁定后采集电平才是可重复的，「输入增益」用来
-> 在不同设备上做最后一点修正。
-
-**延迟**（0–500 ms）用来对齐两只音箱各自不同的蓝牙延迟。
-按一次主界面的 **「咔哒对齐测试」**，两边各响一声短促的咔哒：
-听到"嗒…嗒"两声就调延迟，直到合并成一声（通常是延迟小的那只音箱要加延迟）。
+With **link L/R** on, changing one side mirrors to the other; turn it off to give each side
+its own preset (bass on the main speaker, vocal on the secondary, for instance).
 
 ---
 
-## 声场布局：从 2 只到 8 只
+## Advanced settings
 
-![声场布局](声场布局.png)
+**Advanced settings** in the bottom-right opens a separate panel — this is the mixer:
 
-主界面右下角 **「声场布局」** 打开房间图。**拖动音箱摆位**，程序据此决定每只该放什么、什么时候放：
+![Advanced settings](高级设置.png)
 
-- **按距离自动对齐** — 声速 343 m/s，离听音点近的音箱自动延后，
-  让所有波前同时到达。4 米的房间差约 12 ms，人耳对先后到达极其敏感，对齐后声像才稳。
-- **距离音量补偿** — 远的自动提升，最多 ±12 dB（记在独立的补偿量里，不占用你的音量滑块）。
-- **四种模式**：
+Per channel: volume, delay, target buffer, high-pass, three-band EQ, mute, polarity. Global:
+sample rate, block size, max drift correction, **input gain**. After a manual EQ change the
+preset buttons show as unselected.
 
-  | 模式 | 行为 |
+> The tap device volume is pinned to **100 %** while running and restored on exit.
+> Windows' volume curve is a per-device, non-linear curve — measured here, loopback at 100 %
+> gives **+7 dB** while 50 % gives **−7 dB**, a 14 dB swing that is not predictable. Pinning
+> it makes the capture level repeatable, and *input gain* trims the last bit per device.
+
+**Delay** (0–500 ms) aligns the two speakers' differing Bluetooth latency.
+Use **Click alignment test** in the main window: each side clicks once; if you hear
+"click…click" adjust delay until it merges into a single click (normally the faster speaker
+needs the delay).
+
+---
+
+## Room layout: 2 to 8 speakers
+
+![Room layout](声场布局.png)
+
+**Room layout** opens a floor plan. **Drag the speakers around**; the app decides what each
+one plays and when:
+
+- **Align by distance** — speed of sound is 343 m/s, so speakers closer to the listening
+  position are delayed so every wavefront arrives together. In a 4 m room that's ~12 ms of
+  difference, and arrival order is something the ear is extremely sensitive to.
+- **Distance level compensation** — distant speakers are boosted, up to ±12 dB, tracked
+  separately so it never touches your volume slider.
+- **Four modes**:
+
+  | Mode | Behaviour |
   |---|---|
-  | 左右分声道 | 经典 2.0，多余音箱静音 |
-  | 全屋同播 | 所有音箱放同一份立体声 |
-  | 环绕矩阵 | 中置 = L+R，后置 = L−R（把差信号送到身后，得到包围感） |
-  | 空间定位 | 把声源摆到房间任意方位，按角度分配到各音箱；勾「声源自动环绕」就让它转起来 |
+  | Stereo split | Classic 2.0; extra speakers muted |
+  | Everywhere | All speakers play the same stereo mix |
+  | Surround matrix | Centre = L+R, rears = L−R (difference signal behind you) |
+  | Spatial | Place the source anywhere in the room; angle drives the distribution. Tick *orbit* and it rotates |
 
-声像用的是**等功率 pan**（权重平方和归一），所以声源在两只音箱之间移动时音量不会塌下去；
-音频运行中改声源方位时，混音系数会平滑过渡，不会咔哒。
+Panning is **equal-power** (weights are squared-normalised), so the level doesn't sag as the
+source moves between speakers. Changing the azimuth mid-stream cross-fades the mix
+coefficients rather than jumping, so there's no click.
 
 ---
 
-## 蓝牙设备与故障诊断
+## Bluetooth devices and diagnostics
 
-![蓝牙设备](蓝牙设备.png)
+![Bluetooth devices](蓝牙设备.png)
 
-主界面「设备」卡片右下角的 **「蓝牙设备…」** 打开这个面板。它做三件事：
+**Bluetooth devices…** in the bottom-right of the Devices card opens this panel. It does
+three things:
 
-- **列出已配对的设备**，● 已连接 / ○ 未连接；
-- **连接 / 断开**：对已配对但掉线的音箱，直接调 Windows 的 `BluetoothSetServiceState`
-  把音频通道拉起来——和系统设置里点「连接」是同一条路径；
-- **诊断原因**：逐条检查，直接告诉你是哪一环断了。
+- **Lists paired devices**, ● connected / ○ disconnected;
+- **Connect / disconnect** — for a paired-but-idle speaker it calls
+  `BluetoothSetServiceState`, the same path as clicking *Connect* in Windows Settings;
+- **Diagnose** — a checklist that tells you which link in the chain is broken.
 
-> 连接用的顺序是 **先 AVRCP、再 A2DP**，这一步很关键。单独启用 A2DP 会返回成功，
-> 但音频端点仍然停在 `Unplugged`，任何程序都放不出声；只有控制通道先连上，
-> Windows 才会真正协商 A2DP。
-> 判断是否连上的标准也不是返回码，而是**音频端点是否真的出现**——程序每 0.5 秒查一次，
-> 最多等 4 秒。
+> The connection order is **AVRCP first, then A2DP**, and that matters. Enabling A2DP on its
+> own returns success but leaves the audio endpoint `Unplugged`, so no application can play
+> to it; only once the control channel is up does Windows actually negotiate A2DP.
+> Success is also not judged by the return code but by **whether the audio endpoint really
+> appears** — polled every 0.5 s for up to 4 s.
 
-诊断会查五项：
+The diagnosis checks five things:
 
-| 检查 | 失败意味着 |
+| Check | If it fails |
 |---|---|
-| bthserv 服务 | 蓝牙支持服务没跑，任何连接都会失败 |
-| 蓝牙适配器数量 | 0 个 → 适配器被拔/驱动异常；多个 → 会互相抢占设备 |
-| 设备是否已配对 | 没配对就谈不上连接，得先去系统设置配对 |
-| 系统报告的连接状态 | 未连接 → 设备不在范围、没开机，或需要手动连一次 |
-| 音频端点是否出现 | **最容易误判的一项**：蓝牙显示已连接，但 A2DP 没起来，系统里就没有"扬声器"可选 |
+| `bthserv` service | Bluetooth support service isn't running; nothing will connect |
+| Bluetooth adapter count | 0 → unplugged adapter or driver fault; several → they fight over devices |
+| Device paired | Without pairing there is nothing to connect; pair in Settings first |
+| Reported connection state | Disconnected → out of range, powered off, or needs a manual connect |
+| Audio endpoint present | **The easiest one to misread**: Bluetooth says connected but A2DP never came up, so there is no speaker to select |
 
-有一点必须说清楚：**不在这里做配对**。新设备配对涉及 SSP 确认弹窗、配对码、以及失败后残留半配对状态，
-Windows 自己的流程比重新实现一遍可靠得多。所以面板里有「系统蓝牙设置」直接跳过去。
+One thing worth stating plainly: **pairing is not done here**. Pairing a new device involves
+SSP confirmation prompts, passkeys, and half-paired leftovers when it fails — Windows' own
+flow is far more reliable than a reimplementation. The panel therefore links to
+*Windows Bluetooth settings*.
 
-> 实现上踩过一个坑：`BluetoothSetServiceState` 对"服务已经是目标状态"会返回
-> `ERROR_INVALID_PARAMETER (87)`，而不是成功。所以程序不靠返回码判断结果，
-> 而是切换后再**回读设备状态**，以系统实际报告为准。
+> One implementation trap: `BluetoothSetServiceState` returns
+> `ERROR_INVALID_PARAMETER (87)` when the service is *already* in the requested state, not
+> success. So the program never trusts the return code — it re-reads the device state and
+> reports what the system actually says.
 
-## 配置存档
+## Profiles
 
-高级设置最下面有「配置存档」：
+At the bottom of Advanced settings:
 
-- **保存为…** —— 把当前所有设置存成一份命名配置（例如「客厅双箱」「书房 5.1」）；
-- **载入** —— 立刻切回那套设置，音频链路无需重启；
-- **删除** —— 移除不再需要的存档。
+- **Save as…** — store the current settings under a name ("Living room pair", "Study 5.1");
+- **Load** — switch back instantly; the audio chain does not need a restart;
+- **Delete** — remove a profile you no longer need.
 
-存档是 `%APPDATA%\DualBTStereo\<名字>.json`（源码运行时是 `configs/`），每个文件就是一份完整的
-`BridgeConfig`：设备、声道分配、每路延迟与音量、EQ、声场布局、校准结果都在里面。
+A profile is `%APPDATA%\DualBTStereo\<name>.json` (`configs/` when running from source), and
+each file is a complete `BridgeConfig`: devices, channel assignment, per-channel delay and
+volume, EQ, room layout, calibration results.
 
-除了手动存档，程序**每次退出都会自动保存当前状态**到 `last.json`，下次启动原样恢复。
-所以存档的用途不是"防止丢设置"，而是**在几套固定摆位之间切换**——
-比如音箱搬到客厅后不用重新走一遍向导。
+Independent of profiles, the app **saves the current state on every exit** to `last.json` and
+restores it next launch. So profiles are not about "not losing settings" — they're for
+**switching between fixed setups**, e.g. moving the speakers to the living room without
+redoing the wizard.
 
-> 载入时会**就地更新**内存里的配置对象，而不是替换它：界面上的滑块和引擎里的各路状态
-> 都持有原来的引用，整个换掉会让它们指向一份没人读的旧数据。
-
----
-
-## 为什么不会断音
-
-两只蓝牙音箱各自有独立晶振，播放速率会差几十到几百 ppm。
-如果"抓到就推过去"，几分钟内必然要么缓冲掏空（爆音），要么越积越多（延迟失控）。
-
-程序给每一路做了独立的 **PI 漂移控制器**：
-
-- 每 10 ms 读一次该路缓冲水位，做 0.75 s 指数平滑（原始值会有一整个块的抖动）；
-- 偏差落在 ±5 % 死区内时控制器完全不动，避免把调度抖动变成音高抖动；
-- 超出死区 → 微调该路的**重采样比率**（线性插值、连续相位、不累积误差）；
-- 限幅 ±0.6 %，听感上只是几乎不可察的极慢变调，换来永远不欠载；
-- 启动时把开设备期间堆积的音频丢掉、缺口等它回填，**精确对齐到目标水位**，而不是慢慢变调去追；
-- 蓝牙断连会自动重连。
-
-实测（48 kHz、块 480、设备缓冲 300 ms、目标 120 ms）：
-两路各自 1 秒内对齐到目标水位，之后稳定在 ±6 ms，
-漂移补偿长期稳定在 **±100 ppm（0.01 %，约 0.2 音分）**，欠载 0、丢块 0。
-
-## 技术要点
-
-- **采集**：WASAPI Loopback（`soundcard`），直接抓某个**输出**设备的混音。
-  Loopback 在端点音量之前取样，所以监听源静音后依然能抓到完整音频 —— 这就是不需要虚拟声卡驱动的原因。
-- **输出**：每个音箱一个独立 WASAPI 渲染流（共享模式 + `AUTOCONVERTPCM`）。
-- **DSP**：SOS 级联双二阶滤波器（`scipy.signal`）、分数延迟线、线性插值变速重采样。
-- **设备枚举 / 静音 / 切默认**：`pycaw`（Core Audio COM）。`comtypes` 要 STA、`soundcard` 要 MTA，
-  导入顺序在 `devices.py` 里锁死，工作线程各自 `CoInitializeEx(MTA)`。
-- **界面**：CustomTkinter；整体用 PyInstaller 打成单文件。
+> Loading updates the in-memory config object **in place** rather than replacing it: widgets
+> and per-sink engine state hold references to the original objects, and swapping them out
+> would leave everyone pointing at data nobody reads.
 
 ---
 
-## 从源码运行（开发用）
+## Why it doesn't drop out
+
+Two Bluetooth speakers have independent crystals and their playback rates differ by tens to
+hundreds of ppm. Push audio through "as it arrives" and within minutes the buffer is either
+starved (glitches) or growing without bound (runaway latency).
+
+Each sink therefore gets its own **PI drift controller**:
+
+- reads that sink's buffer fill every 10 ms and applies a 0.75 s exponential smoothing (raw
+  values jitter by a whole block);
+- inside a ±5 % dead band the controller does not move at all, so scheduling jitter never
+  becomes pitch wobble;
+- outside it, it trims that sink's **resample ratio** (linear interpolation, continuous phase,
+  no accumulated error);
+- clamped to ±0.6 % — an extremely slow, essentially inaudible detune in exchange for never
+  underrunning;
+- at start-up the backlog from opening the device is discarded and the gap is waited out,
+  **snapping exactly to the target fill** instead of slowly drifting toward it;
+- a dropped Bluetooth link reconnects automatically.
+
+Measured (48 kHz, block 480, device buffer 300 ms, target 120 ms): both sinks reach the
+target fill within 1 s, then hold ±6 ms, with drift correction settling at
+**±100 ppm (0.01 %, ~0.2 cents)**, 0 underruns, 0 dropped blocks.
+
+## Technical notes
+
+- **Capture**: WASAPI loopback (`soundcard`) on an **output** device's mix. Loopback is
+  sampled before endpoint volume, so a muted tap device still yields the full signal — that
+  is the whole trick behind needing no virtual driver.
+- **Output**: one WASAPI render stream per speaker (shared mode + `AUTOCONVERTPCM`).
+- **DSP**: cascaded SOS biquads (`scipy.signal`), fractional delay line, linear-interpolation
+  varispeed resampler.
+- **Enumeration / mute / default device**: `pycaw` (Core Audio COM). `comtypes` wants STA
+  while `soundcard` wants MTA, so the import order is pinned in `devices.py`; worker threads
+  each call `CoInitializeEx(MTA)`.
+- **UI**: CustomTkinter, packaged as a single file with PyInstaller.
+
+---
+
+## Run from source (development)
 
 ```bat
-安装环境.bat        :: 建 .venv 并装依赖
-启动.bat            :: 用 pythonw 启动 GUI
+安装环境.bat        :: create .venv and install dependencies
+启动.bat            :: launch the GUI with pythonw
 ```
 
-命令行：
+Command line:
 
 ```bat
-.venv\Scripts\python.exe run.py --devices    :: 列出所有输出端点
-.venv\Scripts\python.exe run.py --selftest   :: 端到端音频自测（会真的推流到两只音箱）
-.venv\Scripts\python.exe dsp_selftest.py     :: DSP 单元测试（不碰声卡）
+.venv\Scripts\python.exe run.py --devices    :: list all output endpoints
+.venv\Scripts\python.exe run.py --selftest   :: end-to-end audio test (really streams to both speakers)
+.venv\Scripts\python.exe dsp_selftest.py     :: DSP unit tests (no sound card involved)
 ```
 
-## 重新打包
+## Rebuilding
 
 ```bat
 build.bat
 ```
 
-会重新生成图标、用 PyInstaller 打包，产出 `dist\双蓝牙立体声.exe`（约 60 MB，首次启动约 2–3 秒解包）。
+Regenerates the icon, runs PyInstaller, and produces `dist\双蓝牙立体声.exe`
+(~60 MB, 2–3 s to unpack on first launch).
 
-发布到 GitHub：
+Publishing to GitHub:
 
 ```bat
 .venv\Scripts\python.exe release.py
 ```
 
-会按 `stereobridge/__init__.py` 里的版本号建好对应 tag 的 Release、上传 exe，
-并把附件挂上中文 label。两个坑脚本里已经处理掉了：
+Creates the release and tag for the version in `stereobridge/__init__.py`, uploads the exe and
+attaches it under a localised label. Two traps the script already handles:
 
-- GitHub 会**静默忽略**非 ASCII 的附件名，上传时带中文名会变成 `default.exe`，
-  所以文件按 `DualBTStereo.exe` 上传，中文名放在 label 里；
-- 60 MB 的 POST 用 urllib 会以 `SSLEOF` 断开，脚本改用 `curl --http1.1` 并禁用 `Expect:`。
+- GitHub **silently ignores** non-ASCII asset names — uploading with the Chinese name produces
+  `default.exe` — so the file is uploaded as `DualBTStereo.exe` with the Chinese name in the label;
+- a 60 MB POST through urllib dies with `SSLEOF`, so the script uses
+  `curl --http1.1` with `Expect:` disabled.
 
-## 配置与日志
+## Config and logs
 
-打包版写在 **`%APPDATA%\DualBTStereo\`**；源码版写在项目的 `configs\` 里。
+Packaged builds write to **`%APPDATA%\DualBTStereo\`**; source runs use `configs\`.
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `last.json` | 上次的设备选择、预设、音量、高级参数 |
-| `crash.log` | 未捕获异常（pythonw 会静默吞异常，只有这里能看到原因） |
-| `selftest.log` / `cli.log` | 命令行自测输出 |
+| `last.json` | Last device selection, presets, volume, advanced parameters |
+| `crash.log` | Uncaught exceptions (`pythonw` swallows them silently; this is the only place to look) |
+| `selftest.log` / `cli.log` | Command-line test output |
 
-## 常见问题
+## FAQ
 
-**没声音**
-- 系统默认输出是不是还指着别的设备？点「设为默认输出」。
-- 状态条「采集」的峰值是不是 0？是 0 说明声音没进监听源。
-- 左右声道是不是选了同一个设备？程序会拦住并提示。
+**No sound**
+- Is the system default output still pointing somewhere else? Click *Set as default output*.
+- Is the capture peak in the status bar 0? Then nothing is reaching the tap device.
+- Did you pick the same device for left and right? The app blocks that and tells you.
 
-**有回声 / 声音发飘**
-- 没对齐。按「咔哒对齐测试」，用高级设置里的延迟滑块对齐。
-- 两只音箱距离差很大也会有相位问题，可以试一下反相。
+**Echo, or the image wanders**
+- Not aligned. Run *Click alignment test* and use the delay sliders in Advanced settings.
+- A large distance difference between speakers also causes phase trouble; try inverting polarity.
 
-**偶尔卡一下**
-- 高级设置里把目标缓冲从 120 ms 加到 200–300 ms。
-- 蓝牙 dongle 带宽吃紧（尤其 CSR8510 这类廉价适配器同时挂两路 A2DP），
-  换 USB 蓝牙 5.x 适配器会明显改善。
+**Occasional stutter**
+- Raise the target buffer from 120 ms to 200–300 ms in Advanced settings.
+- The Bluetooth dongle may be bandwidth-starved (especially cheap adapters like the CSR8510
+  running two A2DP streams at once). A USB Bluetooth 5.x adapter helps noticeably.
 
-**音高好像差一点**
-- 那是漂移补偿在工作，最多 ±0.6 %。把「最大漂移」调小会减少变调，但更容易欠载。
+**Pitch seems slightly off**
+- That's drift correction working, at most ±0.6 %. Lower *max drift* for less detune, at the
+  cost of being closer to underruns.
 
-**小爱音箱没反应**
-- 确认选的是 `Stereo` 端点，不是 `Hands-Free AG Audio`（那是免提单声道，音质很差）。
+**A speaker shows up twice**
+- Pick the `Stereo` endpoint, not `Hands-Free AG Audio` — the latter is mono and sounds poor.
 
-**exe 打不开 / 一闪而过**
-- 看 `%APPDATA%\DualBTStereo\crash.log`。
+**The exe won't open / flashes and closes**
+- Check `%APPDATA%\DualBTStereo\crash.log`.
 
-**点了 X，程序没了？**
-- 正常情况下 X 只是缩到托盘，进程还在。如果托盘不可用，程序会真的关闭 ——
-  看 `%APPDATA%\DualBTStereo\app.log` 里有没有 `tray {...}` 这一行，
-  `shell_visible: false` 表示图标没能注册进通知区。
+**I clicked X and the app disappeared**
+- Normally X only minimises to tray and the process keeps running. If the tray is unavailable
+  it really does close — check `app.log` for a `tray {...}` line; `shell_visible: false` means
+  the icon never registered.
 
-**向导不出来了**
-- `last.json` 里的 `setup_complete` 已置真。用 **高级设置 → 重新引导** 手动打开，或删掉该文件。
+**The wizard doesn't appear any more**
+- `setup_complete` is already true in `last.json`. Use **Advanced → Run wizard again**, or
+  delete the file.
 
-## 目录
+## Layout
 
 ```
-run.py                   入口（--devices / --selftest / --autostart / --layout）
-build.py build.bat       打包脚本（产物在 dist/，不进仓库，走 Releases 发布）
-release.py               发布：建 tag、上传 exe、挂中文 label
-RELEASE_NOTES.md         当前版本的 Release 说明
-setup.bat start.bat      源码版的安装/启动（中文名 安装环境.bat / 启动.bat 是别名）
-make_icon.py             生成 assets/icon.*
+run.py                    entry point (--devices / --selftest / --autostart / --layout)
+build.py build.bat        build script (output in dist/, not committed; ships via Releases)
+release.py                publish: create tag, upload exe, attach localised label
+RELEASE_NOTES.md          release notes for the current version
+setup.bat start.bat       install/launch for source runs (安装环境.bat / 启动.bat are aliases)
+make_icon.py              generate assets/icon.*
 stereobridge/
-  gui.py                 主界面 + 高级面板 + 声场布局（CustomTkinter）
-  wizard.py              首次使用向导（6 步）
-  latency.py             敲击法延迟估计 + 对齐计算
-  bt.py                  蓝牙设备枚举 / 连接 / 诊断
-  testaudio.py           合成测试音乐 / 木鱼节拍 / 用户 WAV 覆盖
-  tray.py                系统托盘
-  theme.py               配色与字体
-  layout.py              房间坐标、距离对齐、等功率声像、环绕矩阵
-  presets.py             音色预设
-  engine.py              采集线程 + 每路 sink 线程 + 漂移控制
-  devices.py             Core Audio 枚举、静音、切默认、开流
-  dsp.py                 EQ / 延迟 / 变速重采样 / 声道路由
-  ring.py                线程安全环形缓冲
-  config.py              配置读写
-  paths.py               源码/打包两种形态的路径
-  selftest.py            端到端自测
-layout_selftest.py       布局数学自测（方位角 / 延时 / 声像 / 矩阵）
-latency_selftest.py      延迟校准自测（合成敲击 / 离群剔除 / 对齐）
-dsp_selftest.py          DSP 单元自测（不碰声卡）
-assets/                  图标
+  gui.py                  main window + advanced panel + room layout (CustomTkinter)
+  wizard.py               first-run wizard (6 steps)
+  latency.py              tap-based latency estimate + alignment maths
+  bt.py                   Bluetooth enumeration / connect / diagnostics
+  testaudio.py            synthesised test music / woodblock clicks / user WAV override
+  tray.py                 system tray
+  theme.py                colours and fonts
+  layout.py               room coordinates, distance alignment, equal-power pan, surround matrix
+  presets.py              sound presets
+  engine.py               capture thread + per-sink threads + drift control
+  devices.py              Core Audio enumeration, mute, default device, streams
+  dsp.py                  EQ / delay / varispeed resampling / channel routing
+  ring.py                 thread-safe ring buffer
+  config.py               config load/save
+  paths.py                paths for source vs. frozen builds
+  selftest.py             end-to-end self test
+layout_selftest.py        layout maths tests (azimuth / delay / pan / matrix)
+latency_selftest.py       calibration tests (synthetic taps / outlier rejection / alignment)
+dsp_selftest.py           DSP unit tests (no sound card)
+assets/                   icons
 ```
 
-> 批处理文件一律 **ASCII + CRLF**，无论控制台代码页是 936 还是 65001 都不会乱码。
+> Batch files are **ASCII with CRLF** line endings, so they display correctly whether the
+> console code page is 936 or 65001.
 
-## 已知限制
+## Known limitations
 
-- 每路蓝牙的**固有延迟**（150–300 ms）无法消除，看视频会口型不同步，需要播放器侧做音频延迟补偿；
-- 两台音箱的延迟差靠手动对齐，程序不会自动测（没有回环麦克风就无法自动测量）；
-- 同一适配器挂两路 A2DP 会共享带宽，SBC 编码质量会下降；
-- 音源必须经过「监听源」这个本地设备，所以系统默认输出要一直指着它。
+- Per-stream Bluetooth **inherent latency** (150–300 ms) cannot be removed. Video will be
+  out of lip-sync; the player needs to apply an audio delay.
+- The latency *difference* between the two speakers is aligned by ear — the program does not
+  measure it automatically (no loopback microphone means no absolute reference).
+- Two A2DP streams on one adapter share bandwidth, so SBC quality drops.
+- Audio must pass through the "tap device", so the system default output has to keep pointing
+  at it.
 
 ---
 
-## 许可
+## License
 
-MIT License，见 [LICENSE](LICENSE)。随便用，包括商用；保留版权声明即可。
+MIT, see [LICENSE](LICENSE). Use it for anything, commercial included; just keep the copyright
+notice.
