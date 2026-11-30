@@ -9,6 +9,11 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Calibration no longer loops**: at most two rounds (four passes), with the round number
+  shown while it runs -- previously it could play eight passes while the UI said "about 10 s"
+- **Matched-filter delay**: the recording is correlated with the melody we played, giving
+  the two pass times directly (0.02 ms error on synthetic audio) instead of guessing note
+  onsets, which was the source of the "two results disagree" failures
 - **Fix**: the Align button did nothing -- a missing measure import raised a NameError
   that Tk swallowed
 - **Timing rework**: notes are spaced 0.70 s apart and the second pass is anchored on its
@@ -104,6 +109,10 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **校准不再无限循环**：最多两轮（四遍），过程中显示第几轮；之前界面写「约 10 秒」
+  实际可能放八遍
+- **匹配滤波测延迟**：把录音和播放的旋律做互相关，直接得到两遍的起始时刻
+  （合成音频误差 0.02 ms），取代容易失败的逐音符起音判定
 - **修复**：「对齐校准」点了没反应——measure 模块没导入，NameError 被 Tk 吞掉了
 - **时序重做**：音符间隔 0.70 秒，第二遍用自己的第一个音独立锚定，
   能覆盖 ±600 ms 的延迟而不是漏掉

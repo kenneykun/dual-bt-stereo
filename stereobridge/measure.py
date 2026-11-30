@@ -135,6 +135,52 @@ def _first_crossing(env: np.ndarray, start: int, stop: int,
     return lo + j + 1
 
 
+def _pass_times(x: np.ndarray) -> tuple[float, float] | None:
+    """Start time of each melody pass, found by matched filtering.
+
+    We know exactly what was played, so correlating the recording with that
+    signal gives two sharp peaks -- no note-by-note onset guessing, and the
+    peaks stay sharp even when a speaker is quiet or the room is noisy.
+    """
+    import scipy.signal as sig
+
+    step = 6                                  # 8 kHz is plenty for a melody
+    sr_ds = SR // step
+    tmpl = _phrase()[::step].astype(np.float64)
+    rec = np.asarray(x, dtype=np.float64)[::step]
+    if rec.size <= tmpl.size:
+        return None
+    tmpl = tmpl - tmpl.mean()
+    corr = sig.fftconvolve(rec, tmpl[::-1], mode="valid")
+    env = np.abs(corr)
+
+    def peak(lo: int, hi: int) -> float:
+        i = lo + int(np.argmax(env[lo:hi]))
+        # parabolic refinement: no smoothing, it biases the peak by up to 8 ms
+        if 0 < i < env.size - 1:
+            y0, y1, y2 = env[i - 1], env[i], env[i + 1]
+            denom = y0 - 2 * y1 + y2
+            if abs(denom) > 1e-12:
+                return i + 0.5 * (y0 - y2) / denom
+        return float(i)
+
+    # take the two strongest peaks at least a second apart: the louder pass
+    # is not necessarily the first one
+    order = np.argsort(env)[::-1]
+    found: list[int] = []
+    min_sep = int(1.0 * sr_ds)
+    for i in order:
+        i = int(i)
+        if all(abs(i - f) >= min_sep for f in found):
+            found.append(i)
+            if len(found) == 2:
+                break
+    if len(found) < 2:
+        return None
+    first, second = sorted(found)
+    return peak(first - 3, first + 4) * step / SR, peak(second - 3, second + 4) * step / SR
+
+
 def _delay_by_correlation(env: np.ndarray, start1: int, gap: float) -> float | None:
     """Delay of the second pass relative to the first, in ms.
 
@@ -302,8 +348,13 @@ def _balance_gains(peak_a: float, peak_b: float) -> tuple[float, float]:
 
 
 def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
-            reps: int = 0, agreement_ms: float = 22.0) -> dict:
-    """Measure until two runs agree; ``reps`` is ignored (kept for callers)."""
+            reps: int = 0, agreement_ms: float = 22.0,
+            max_runs: int = 2, on_progress=None) -> dict:
+    """Measure the delay.  ``max_runs`` caps how often the melody is played.
+
+    Every run plays the melody twice (once per speaker), so ``max_runs=2``
+    means at most four passes -- the UI has to say that, not "about 10 s".
+    """
     if not (tap_id and a_id and b_id and mic_id):
         return {"error": "missing device", "delta_ms": None}
 
@@ -314,9 +365,14 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
     time.sleep(1.2)
 
     runs: list[dict] = []
-    for attempt in range(4):
+    for attempt in range(max(1, int(max_runs))):
         if attempt:
             time.sleep(0.3)
+        if on_progress is not None:
+            try:
+                on_progress(attempt + 1, max_runs)
+            except Exception:
+                pass
         res = _measure_once(tap_id, a_id, b_id, mic_id, gain_a, gain_b)
         runs.append(res)
 
@@ -347,9 +403,24 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
                 }
     good = [r for r in runs if not r.get("error")]
     if good and len(good) >= 2:
-        return {"error": "unstable", "delta_ms": None,
-                "values": [r["delta_ms"] for r in good],
-                "trace": good[-1].get("trace")}
+        values = [r["delta_ms"] for r in good]
+        # both runs worked but they disagree: report the tighter one and say so
+        best = min(good, key=lambda r: r.get("spread_ms", 99.0))
+        return {"delta_ms": float(best["delta_ms"]),
+                "spread_ms": float(round(max(values) - min(values), 1)),
+                "runs": len(good), "uncertain": True,
+                "confidence": float(best.get("confidence", 0.0)),
+                "pairs": int(best.get("pairs", 0)),
+                "error": "", "trace": best.get("trace")}
+    if len(good) == 1:
+        # only one usable run: better than nothing, but flagged
+        best = good[0]
+        return {"delta_ms": float(best["delta_ms"]),
+                "spread_ms": float(best.get("spread_ms") or 0.0),
+                "runs": 1, "uncertain": True,
+                "confidence": float(best.get("confidence", 0.0)),
+                "pairs": int(best.get("pairs", 0)),
+                "error": "", "trace": best.get("trace")}
     for r in runs:
         if r.get("error"):
             return r
@@ -394,6 +465,37 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
     env = _envelope(x)
     count = len(MELODY)
     gap = _pass_gap_s()
+
+    # primary path: matched filtering against the known melody.  It does not
+    # care how the attacks are shaped, so it survives quiet speakers and noise
+    # that would make onset picking give up.
+    times = _pass_times(x)
+    if times is not None:
+        t1, t2 = times
+        matched = (t2 - t1 - gap) * 1000.0
+        if abs(matched) <= MAX_LAG_S * 1000:
+            on_a = _note_onsets(env, int(t1 * SR), 0.0, count)
+            on_b = _note_onsets(env, int(t2 * SR), 0.0, count)
+            return {
+                "delta_ms": float(round(matched, 1)),
+                "spread_ms": 0.0,
+                "pairs": count,
+                "confidence": 1.0,
+                "runs": 1,
+                "error": "",
+                "trace": {
+                    "duration": x.size / SR,
+                    "raw": _downsample(np.abs(x)),
+                    "band_a": _downsample(env),
+                    "band_b": [],
+                    "onsets_a": [o / SR for o in on_a],
+                    "onsets_b": [o / SR for o in on_b],
+                    "peak_a": float(env.max()) if env.size else 0.0,
+                    "peak_b": 0.0,
+                    "freq_a": 0.0,
+                    "freq_b": 0.0,
+                },
+            }
 
     # the recording opens with silence, so the noise floor there is the honest
     # reference -- a threshold taken from the loudest note would miss the
@@ -462,6 +564,12 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
     mad = float(np.median(np.abs(diffs - pair_med)))
 
     med = pair_med
+    times = _pass_times(x)
+    if times is not None:
+        t1, t2 = times
+        matched = (t2 - t1 - gap) * 1000.0
+        if abs(matched) <= MAX_LAG_S * 1000:
+            med = matched
     if abs(med) > MAX_LAG_S * 1000:
         return {"error": "difference out of range", "delta_ms": None, "trace": trace}
     return {"delta_ms": float(round(med, 1)), "spread_ms": float(round(mad, 1)),

@@ -1620,7 +1620,7 @@ class App(ctk.CTk):
         self.align_btn.pack(side="right")
 
         self.balance_note = ctk.CTkLabel(
-            card, text=T("一次校准左右声道的时间差和响度差：会播两遍小星星，"
+            card, text=T("一次校准左右声道的时间差和响度差：会播放两遍小星星（最多两轮），"
                          "然后自动补偿。只往安静的一侧看齐，不会突然变响。"),
             font=F(11), text_color=MUTED, anchor="w", justify="left",
             wraplength=620)
@@ -1655,14 +1655,23 @@ class App(ctk.CTk):
         self._align_busy = True
         self._align_result = None
         self.align_btn.configure(state="disabled", text=T("测量中…"))
-        self.balance_note.configure(text=T("正在播放两遍小星星并录音，约 10 秒…"),
-                                    text_color=WARN)
+        self.balance_note.configure(
+            text=T("正在测量：播放两遍小星星并录音（最多两轮）…"), text_color=WARN)
+
+        def progress(round_no: int, total: int) -> None:
+            try:
+                self.after(0, lambda: self.balance_note.configure(
+                    text=f"{T('正在测量（第 ')}{round_no}{T(' 轮 / 共 ')}"
+                         f"{total}{T(' 轮）…')}", text_color=WARN))
+            except Exception:
+                pass
 
         def work() -> None:
             devices.com_init()
             try:
                 result = measure.measure(cfg.tap_device_id, cfg.sinks[0].device_id,
-                                         cfg.sinks[1].device_id, mic_id)
+                                         cfg.sinks[1].device_id, mic_id,
+                                         max_runs=2, on_progress=progress)
             except Exception as exc:
                 result = {"error": str(exc)}
             finally:
@@ -1703,9 +1712,10 @@ class App(ctk.CTk):
         self.push()
 
         side = T("右声道慢 ") if delta >= 0 else T("左声道慢 ")
+        caveat = T("，结果有波动") if result.get("uncertain") else ""
         self.balance_note.configure(
             text=(f"{T('已完成：')}{side}{abs(delta):.0f}{T(' ms')}{level_msg}"
-                  f"（{T('离散 ')}±{float(result.get('spread_ms') or 0):.1f} ms）"),
+                  f"（{T('离散 ')}±{float(result.get('spread_ms') or 0):.1f} ms{caveat}）"),
             text_color=OK)
 
     def _measure_reason(self, code: str) -> str:
