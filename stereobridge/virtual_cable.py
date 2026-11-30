@@ -53,6 +53,21 @@ def installed() -> bool:
     return bool(cable_devices())
 
 
+def uac_enabled() -> bool:
+    """Whether Windows will actually prompt for elevation.
+
+    With UAC disabled (EnableLUA=0) ``runas`` runs silently, so the UI must
+    not promise a prompt that will never appear.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System") as k:
+            return bool(winreg.QueryValueEx(k, "EnableLUA")[0])
+    except Exception:
+        return True
+
+
 def installed_setup() -> Path | None:
     """The vendor's setup exe that lives next to the installed driver."""
     for folder in INSTALL_DIRS:
@@ -92,13 +107,15 @@ def download(dest: Path | None = None) -> tuple[Path | None, str]:
             archive = dest / "pack.zip"
             urllib.request.urlretrieve(url, archive)
             with zipfile.ZipFile(archive) as zf:
-                names = [n for n in zf.namelist() if n.lower().endswith(SETUP_NAME.lower())]
-                if not names:
+                names = zf.namelist()
+                if not any(n.lower().endswith(SETUP_NAME.lower()) for n in names):
                     last = "x64 setup missing from archive"
                     continue
-                out = dest / SETUP_NAME
-                with zf.open(names[0]) as src, open(out, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+                # the setup needs the .inf/.cat/.sys files next to it, so the
+                # whole pack has to be extracted -- unpacking only the exe
+                # makes the installer fail silently
+                zf.extractall(dest)
+            out = dest / SETUP_NAME
             if out.exists() and out.stat().st_size > 100_000:
                 return out, ""
             last = "downloaded file looks wrong"
@@ -144,6 +161,7 @@ def status() -> dict:
     devs = cable_devices()
     setup = installed_setup()
     return {
+        "uac": uac_enabled(),
         "installed": bool(devs),
         "device": devs[0].name if devs else "",
         "count": len(devs),
