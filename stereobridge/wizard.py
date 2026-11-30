@@ -7,7 +7,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
-from . import config, devices, latency, testaudio
+from . import config, devices, latency, measure, testaudio
 from .dsp import db_to_gain, soft_clip
 from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
                     MUTED, OK, TEXT, WARN, center)
@@ -474,6 +474,28 @@ class Wizard(ctk.CTkToplevel):
         self.al_abs.pack(anchor="w", padx=24, pady=(2, 0))
         self._refresh_abs()
 
+        # -- 麦克风自动测量 ------------------------------------------------
+        r3 = ctk.CTkFrame(parent, fg_color="transparent")
+        r3.pack(fill="x", padx=24, pady=(10, 0))
+        ctk.CTkLabel(r3, text=T("麦克风"), font=F(12), text_color=MUTED,
+                     width=64, anchor="w").pack(side="left")
+        self.mic_ids = [mid for mid, _ in measure.microphones()]
+        mic_names = [n for _, n in measure.microphones()] or ["—"]
+        self.mic_menu = ctk.CTkOptionMenu(
+            r3, values=mic_names, width=250, height=30, font=F(12),
+            fg_color=CARD_HI, button_color=CARD_HI, button_hover_color=LINE,
+            dropdown_fg_color=CARD, text_color=TEXT)
+        self.mic_menu.pack(side="left", padx=(6, 10))
+        self.btn_mic = ctk.CTkButton(
+            r3, text=T("自动测量"), width=96, height=30, corner_radius=9,
+            font=F(12), fg_color=ACCENT, hover_color=ACCENT_H,
+            command=self._mic_measure)
+        self.btn_mic.pack(side="left")
+        self.mic_note = ctk.CTkLabel(parent, text=T("用麦克风听两只音箱各自的拍点，"
+                                                    "自动算出延迟差——不用敲击。"),
+                                     font=F(11), text_color=MUTED, anchor="w")
+        self.mic_note.pack(anchor="w", padx=24, pady=(2, 0))
+
         self._lat_verdict = ctk.CTkLabel(parent, text="", font=F(12, "bold"),
                                          text_color=OK, justify="left", anchor="w",
                                          wraplength=640)
@@ -588,6 +610,80 @@ class Wizard(ctk.CTkToplevel):
 
     def _lat_anchor(self, t: float) -> None:
         self._t0 = t + LEAD_IN
+
+    # -- 麦克风自动测量 --------------------------------------------------
+    def _mic_measure(self) -> None:
+        if getattr(self, "_measuring", False):
+            return
+        cfg = self.app.cfg
+        if not (cfg.tap_device_id and cfg.sinks[0].device_id and cfg.sinks[1].device_id):
+            self._err.set(T("先选好监听源和两只音箱"))
+            return
+        try:
+            idx = self.mic_menu.cget("values").index(self.mic_menu.get())
+            mic_id = self.mic_ids[idx]
+        except Exception:
+            self._err.set(T("没有可用的麦克风"))
+            return
+
+        self._stop_loop()
+        self._measuring = True
+        self._measure_result = None
+        self.btn_mic.configure(state="disabled", text=T("测量中…"))
+        self.mic_note.configure(text=T("正在播放拍点并录音，约 10 秒…"), text_color=WARN)
+        if not (self.app.bridge and self.app.bridge.running):
+            self.app.start()
+
+        tap = cfg.tap_device_id
+        a = cfg.sinks[0].device_id
+        b = cfg.sinks[1].device_id
+
+        def work() -> None:
+            try:
+                # the bridge needs a moment before the tap actually carries
+                # audio; measuring into a cold engine gives nonsense
+                for _ in range(40):
+                    if self.app.bridge and self.app.bridge.running:
+                        break
+                    time.sleep(0.1)
+                time.sleep(1.5)
+                self._measure_result = measure.measure(tap, a, b, mic_id, reps=4)
+            except Exception as exc:
+                self._measure_result = {"error": str(exc), "delta_ms": None}
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(400, self._mic_poll)
+
+    def _mic_poll(self) -> None:
+        if self._measure_result is None:
+            self.after(400, self._mic_poll)
+            return
+        res = self._measure_result
+        self._measuring = False
+        self.btn_mic.configure(state="normal", text=T("自动测量"))
+
+        if res.get("error") or res.get("delta_ms") is None:
+            self.mic_note.configure(
+                text=f"{T('测量失败：')}{res.get('error', '')}", text_color=DANGER)
+            return
+
+        delta = float(res["delta_ms"])
+        spread = float(res.get("spread_ms") or 0.0)
+        measure.apply(self.app.cfg, delta)
+        self.app.push()
+
+        try:
+            self.al_var.set(self._align_value())
+            self.al_lbl.configure(text=self._align_text(self._align_value()))
+            self._refresh_abs()
+        except Exception:
+            pass
+
+        side = T("右 B 比左 A 慢 ") if delta >= 0 else T("左 A 比右 B 慢 ")
+        self.mic_note.configure(
+            text=(f"{T('测得 ')}{side}{abs(delta):.0f} ms"
+                  f"{T('，已自动补偿。离散 ±')}{spread:.1f} ms"),
+            text_color=OK if spread <= 25 else WARN)
 
     # -- 看板 ------------------------------------------------------------
     def _lane_tick(self) -> None:

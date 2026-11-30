@@ -103,6 +103,32 @@ Negative values delay A, positive ones delay B, and the slider labels it directl
 **Automatic estimate is an optional starting point, not a required step.** It fills in both
 sliders; you then fine-tune by ear. You can skip it entirely and still calibrate.
 
+### Microphone measurement (optional)
+
+With a microphone on the machine, the app can **measure** the difference
+instead of asking you to tap:
+
+1. Pick a microphone and click *Auto measure* (~10 s)
+2. The app plays 4 alternating clicks per channel and records them
+3. It reports the difference and writes it straight into the alignment slider
+
+The reasoning is simple: the **scheduled gap between clicks is known**, so the
+arrival gap measured in the recording minus that gap is the real latency
+difference — the engine and buffers are common to both sides and cancel out.
+Outliers are rejected with median + MAD, and a run whose spread exceeds 20 ms
+is retried, up to three times.
+
+Measured here (USB Redmi vs Bluetooth Xiaomi): **140–176 ms**, repeat runs
+agreeing within 4 ms.
+
+Four caveats:
+
+- the mic has to hear both speakers; somewhere between them is best;
+- any path-length difference to the mic ends up in the result (~3 ms per metre);
+- some USB conference speakers run **echo cancellation** and suppress their own
+  playback in the recording, leaving that side very weak — use a separate mic;
+- you can still fine-tune by hand afterwards; the two do not conflict.
+
 <details>
 <summary>How the automatic estimate works</summary>
 

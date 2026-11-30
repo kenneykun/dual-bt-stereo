@@ -54,6 +54,15 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "麦克风": "Microphone",
+    "自动测量": "Auto measure",
+    "测量中…": "Measuring…",
+    "用麦克风听两只音箱各自的拍点，自动算出延迟差——不用敲击。": "The mic hears each speaker's click and works out the gap — no tapping.",
+    "正在播放拍点并录音，约 10 秒…": "Playing clicks and recording, about 10 seconds…",
+    "测量失败：": "Measurement failed: ",
+    "测得 ": "Measured ",
+    "，已自动补偿。离散 ±": ", corrected automatically. Spread ±",
+    "没有可用的麦克风": "No microphone available",
     "\n画面延迟已预置为 ": "\nVisual delay pre-set to ",
     "   丢块 ": "   dropped ",
     "   输入峰值 ": "   input peak ",
