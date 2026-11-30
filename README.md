@@ -5,7 +5,7 @@
 Turn two speakers into a real left/right stereo pair on Windows 10 / 11.
 **Bluetooth, USB and 3.5 mm outputs can be mixed freely. One exe, no Python, no virtual audio driver.**
 
-![Main window](main-en.png)
+![Main window](docs/screenshots/main-en.png)
 
 ---
 
@@ -61,7 +61,7 @@ exposes the parameters it uses along the way.
 
 ## First-run wizard
 
-![Setup wizard](wizard-en.png)
+![Setup wizard](docs/screenshots/wizard-en.png)
 
 Opens automatically on first launch. Six steps:
 
@@ -99,7 +99,7 @@ vanish when the monitor sleeps (HDMI endpoints do).
 
 ### Installing / removing the cable from inside the app
 
-![Virtual cable](虚拟声卡.png)
+![Virtual cable](docs/screenshots/虚拟声卡.png)
 
 **Virtual cable** in the Advanced header opens this panel, so there is no need
 to hunt for the download page:
@@ -131,7 +131,7 @@ way a long-running setup breaks).
 
 ### Latency calibration: manual first
 
-![Latency calibration](wizard-en.png)
+![Latency calibration](docs/screenshots/wizard-en.png)
 
 Two Bluetooth speakers rarely have the same latency, and a few tens of milliseconds of
 mismatch is enough to pull the stereo image apart. The point of this step is that **you
@@ -157,7 +157,7 @@ sliders; you then fine-tune by ear. You can skip it entirely and still calibrate
 
 ### Waveform view
 
-![Calibration waveform](校准波形.png)
+![Calibration waveform](docs/screenshots/校准波形.png)
 
 Three lanes under the calibration controls: **raw mic / band A / band B**, plus the
 onsets the app detected as vertical lines. When a measurement fails there is nothing
@@ -308,9 +308,9 @@ After startup you land on the **Monitor** page: a large **three-band live spectr
 tap device and nothing is being squashed. The **Controls** page holds devices, presets
 and levels.
 
-![Controls page](控制页.png)
+![Controls page](docs/screenshots/控制页.png)
 
-![Spectrum](频谱.png)
+![Spectrum](docs/screenshots/频谱.png)
 
 Day to day you only need this screen:
 
@@ -343,7 +343,7 @@ its own preset (bass on the main speaker, vocal on the secondary, for instance).
 
 **Advanced settings** in the bottom-right opens a separate panel — this is the mixer:
 
-![Advanced settings](advanced-en.png)
+![Advanced settings](docs/screenshots/advanced-en.png)
 
 Per channel: volume, delay, target buffer, high-pass, three-band EQ, mute, polarity. Global:
 sample rate, block size, max drift correction, **input gain**. After a manual EQ change the
@@ -363,7 +363,7 @@ needs the delay).
 
 ## Room layout: 2 to 8 speakers
 
-![Room layout](layout-en.png)
+![Room layout](docs/screenshots/layout-en.png)
 
 **Room layout** opens a floor plan. **Drag the speakers around**; the app decides what each
 one plays and when:
@@ -390,7 +390,7 @@ coefficients rather than jumping, so there's no click.
 
 ## Bluetooth devices and diagnostics
 
-![Bluetooth devices](bluetooth-en.png)
+![Bluetooth devices](docs/screenshots/bluetooth-en.png)
 
 **Bluetooth devices…** in the bottom-right of the Devices card opens this panel. It does
 three things:
