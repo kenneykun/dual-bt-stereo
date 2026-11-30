@@ -45,6 +45,8 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "音量键也能用": "keys work too",
+    "程序内音量": "in-app volume",
     "已静音": "MUTED",
     "跟随系统音量": "follows system",
     "无法读取": "unavailable",

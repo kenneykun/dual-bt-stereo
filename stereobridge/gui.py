@@ -1242,13 +1242,7 @@ class App(ctk.CTk):
         bar.pack(fill="x", padx=26, pady=(8, 2))
         ctk.CTkLabel(bar, text=T("音量"), font=F(13), text_color=MUTED,
                      width=44, anchor="w").pack(side="left", padx=(16, 4))
-        # start from the real endpoint volume: a slider that begins at 0 would
-        # write 0 on the first touch and silence everything
-        start = 100
-        if self.cfg.tap_device_id:
-            current = devices.get_volume(self.cfg.tap_device_id)
-            if current is not None:
-                start = int(round(float(current) * 100.0))
+        start = int(getattr(self.cfg, "volume_pct", 100) or 100)
         self._vol_ready = False
         self._vol_syncing = False
 
@@ -1262,7 +1256,7 @@ class App(ctk.CTk):
         self.gvol_label = ctk.CTkLabel(bar, text=f"{start}%", font=F(13, "bold"),
                                        text_color=TEXT, width=52, anchor="e")
         self.gvol_label.pack(side="left", padx=(0, 8))
-        self.gvol_note = ctk.CTkLabel(bar, text=T("跟随系统音量"), font=F(10),
+        self.gvol_note = ctk.CTkLabel(bar, text=T("音量键也能用"), font=F(10),
                                       text_color=MUTED, width=86, anchor="w")
         self.gvol_note.pack(side="left", padx=(0, 14))
         self._vol_at = 0.0
@@ -1270,40 +1264,62 @@ class App(ctk.CTk):
         self._vol_ready = True
 
     def _on_volume(self, value: float) -> None:
-        """Slider moved: write straight through to the endpoint volume."""
-        self.gvol_label.configure(text=f"{float(value):.0f}%")
-        if not getattr(self, "_vol_ready", False) or getattr(self, "_vol_syncing", False):
+        """Slider moved: apply the app-side gain (no endpoint writes)."""
+        pct = max(0, min(100, int(round(float(value)))))
+        self.gvol_label.configure(text=f"{pct}%")
+        if not getattr(self, "_vol_ready", False):
             return
-        tap = self.cfg.tap_device_id
-        if not tap:
-            return
-        try:
-            devices.set_volume(tap, max(0.0, min(1.0, float(value) / 100.0)))
-        except Exception:
-            pass
+        self.cfg.volume_pct = pct
+        if self.bridge is not None and self.bridge.running:
+            try:
+                self.bridge.set_volume_pct(float(pct))
+            except Exception:
+                pass
+        self._save_volume()
 
-    def _sync_volume_from_system(self) -> None:
-        """Follow the keyboard volume keys / the Windows slider."""
+    def _poll_tap_volume(self) -> None:
+        """Treat the tap's endpoint volume as a volume *input*.
+
+        The tap is held at 100 % so the capture level stays repeatable, which
+        would make the keyboard keys do nothing.  So instead: watch for a
+        change, adopt it as the app volume, and put the endpoint straight back.
+        """
         tap = self.cfg.tap_device_id
-        if not tap:
-            self.gvol_note.configure(text=T("先选监听源"), text_color=WARN)
+        if not tap or not (self.bridge and self.bridge.running):
             return
         vol = devices.get_volume(tap)
         if vol is None:
-            self.gvol_note.configure(text=T("无法读取"), text_color=WARN)
             return
-        percent = round(float(vol) * 100.0)
-        if percent <= 0:
-            self.gvol_note.configure(text=T("已静音"), text_color=WARN)
-        else:
-            self.gvol_note.configure(text=T("跟随系统音量"), text_color=MUTED)
-        if abs(percent - float(self.gvol.get())) >= 2.0:
-            self._vol_syncing = True
+        if abs(float(vol) - 1.0) <= 0.03:
+            return
+        pct = int(round(float(vol) * 100.0))
+        self._set_volume_pct(pct)
+        try:
+            devices.set_volume(tap, 1.0)      # restore the stable capture level
+        except Exception:
+            pass
+
+    def _set_volume_pct(self, pct: int) -> None:
+        pct = max(0, min(100, int(pct)))
+        self.cfg.volume_pct = pct
+        self._vol_ready = False
+        try:
+            self.gvol.set(pct)
+        finally:
+            self._vol_ready = True
+        self.gvol_label.configure(text=f"{pct}%")
+        if self.bridge is not None and self.bridge.running:
             try:
-                self.gvol.set(percent)
-            finally:
-                self._vol_syncing = False
-        self.gvol_label.configure(text=f"{percent:.0f}%")
+                self.bridge.set_volume_pct(float(pct))
+            except Exception:
+                pass
+        self._save_volume()
+
+    def _save_volume(self) -> None:
+        try:
+            config.save(self.cfg)
+        except Exception:
+            pass
 
     def _build_pager(self) -> None:
         bar = ctk.CTkFrame(self, fg_color="transparent")
@@ -1826,6 +1842,7 @@ class App(ctk.CTk):
             self._atexit_done = True
         try:
             self.bridge = Bridge(self.cfg)
+            self.bridge.set_volume_pct(float(getattr(self.cfg, "volume_pct", 100)))
             self.bridge.start()
         except Exception:
             self.log_error(T("启动失败：\n") + traceback.format_exc(limit=3))
@@ -2068,10 +2085,7 @@ class App(ctk.CTk):
                                      f"{s['ratio_ppm']:+.0f}ppm")
                 self.lbl_state.configure(text="   ·   ".join(parts), text_color=MUTED)
 
-            now = time.time()
-            if now - self._vol_sync_at > 0.5:
-                self._vol_sync_at = now
-                self._sync_volume_from_system()
+            self._poll_tap_volume()
 
             if self.advanced is not None and self.advanced.winfo_exists():
                 self.advanced.refresh_status(st if running else None)

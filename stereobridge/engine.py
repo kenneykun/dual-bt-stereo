@@ -266,6 +266,8 @@ class Bridge:
         self.cfg = cfg
         self.sr = int(cfg.sample_rate)
         self.block = int(cfg.block_frames)
+        pct = float(getattr(cfg, "volume_pct", 100))
+        self._out_gain = 0.0 if pct <= 0 else (pct / 100.0) ** 2.0
         self._prepare_bands()
         cap = self.sr * 3
         self.rings = [RingBuffer(2, cap) for _ in cfg.sinks]
@@ -396,6 +398,8 @@ class Bridge:
             self.stop()
             self.sr = int(cfg.sample_rate)
             self.block = int(cfg.block_frames)
+            pct = float(getattr(cfg, "volume_pct", 100))
+            self._out_gain = 0.0 if pct <= 0 else (pct / 100.0) ** 2.0
             self._prepare_bands()
             cap = self.sr * 3
             self.rings = [RingBuffer(2, cap) for _ in cfg.sinks]
@@ -454,6 +458,17 @@ class Bridge:
         finally:
             devices.com_uninit()
 
+    def set_volume_pct(self, pct: float) -> None:
+        """App volume: a plain gain on the samples we hand to the speakers.
+
+        The endpoint volume cannot be used for this: on some drivers (measured
+        on Realtek) the loopback tap sits *before* the volume stage, so moving
+        it does nothing to what the app passes through.
+        """
+        pct = max(0.0, min(100.0, float(pct)))
+        self._out_gain = 0.0 if pct <= 0 else (pct / 100.0) ** 2.0
+        self.cap_state["volume_pct"] = pct
+
     def _pump(self, rec) -> None:
         while not self._stop.is_set():
             data = rec.record(numframes=self.block)
@@ -468,6 +483,9 @@ class Bridge:
             data = np.ascontiguousarray(data, dtype=np.float32)
             if self._cap_gain != 1.0:
                 data = data * self._cap_gain
+            gain = getattr(self, "_out_gain", 1.0)
+            if gain != 1.0:
+                data = data * gain
             for r in self.rings:
                 r.write(data)
             self.cap_state["frames"] += len(data)

@@ -9,6 +9,10 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Volume is now an in-app gain**: the endpoint volume turned out to be unreliable as a volume
+  control (measured on Realtek: the loopback tap sits before the volume stage, so 5 % was
+  *louder* than 100 %). The samples handed to the speakers are now scaled directly; the
+  keyboard keys still work because their endpoint change is adopted as an input and reset
 - **Fix**: the volume slider started at 0 and wrote that to the endpoint on the first
   touch, silencing everything. It now initialises from the real endpoint volume and
   never writes unless you actually move it
@@ -96,6 +100,9 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **音量改为程序内增益**：端点音量当音量控制并不可靠（实测 Realtek 的环回抓取点在音量之前，
+  5% 反而比 100% 更大）。现在直接缩放送给音箱的样本；键盘音量键仍然可用，
+  程序把端点变化当作输入读取后立即复位
 - **修复**：音量滑块初始值是 0，一碰就把端点音量写成 0、整个设备静音。
   现在启动时读取真实音量作为初始值，只有真的拖动才写入
 - **音量就是系统音量**：不再把监听源音量钉死在 100%，键盘音量键恢复生效，

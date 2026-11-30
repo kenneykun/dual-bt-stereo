@@ -316,7 +316,7 @@ Day to day you only need this screen:
 
 - **Devices** — one dropdown each for tap device, left and right; Bluetooth devices are tagged `[BT]`.
 - **Presets** — a row of six buttons, applied to the selected channel.
-- **Volume** — outside the pages, shared by both: it *is* the tap device's system volume, so the keyboard volume keys, the Windows slider and this bar are all the same control.
+- **Volume** — outside the pages, shared by both. It is an **in-app digital gain**: the samples handed to the two speakers are scaled directly, so it works whatever the audio driver does. The keyboard volume keys also work: the tap endpoint's volume is read as an input, adopted, then reset so the capture level stays stable.
 - **Align & level** (Controls page): one click measures the timing difference and the loudness difference and corrects both.
 - **Status bar** — capture level, per-sink buffer fill and drift correction, underrun counts.
 
