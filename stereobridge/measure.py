@@ -22,8 +22,8 @@ from . import devices, testaudio
 
 SR = 48000
 LEAD_S = 0.6
-NOTE_S = 0.46
-NOTE_GAP_S = 0.52        # note-to-note spacing inside one pass
+NOTE_S = 0.40
+NOTE_GAP_S = 0.70        # spacing > the largest delay we expect
 PASS_GAP_S = 0.50        # silence between the two passes
 AMPLITUDE = 0.34
 # level control: aim low but measurable, and never boost past this
@@ -32,7 +32,7 @@ FLOOR_PEAK = 0.035        # below this the quiet side is unreliable
 MAX_BOOST = 2.5
 MAX_GAIN = 2.6            # keeps AMPLITUDE * MAX_GAIN below clipping
 MAX_LAG_S = 0.60
-SEARCH_S = 0.22          # +/- around a predicted onset
+SEARCH_S = 0.30          # +/- around a predicted onset
 
 # Twinkle Twinkle Little Star, opening: C C G G A -- five notes is enough
 # to pair, and keeps a single pass under three seconds
@@ -115,6 +115,62 @@ def _envelope(x: np.ndarray, ms: float = 4.0) -> np.ndarray:
     return np.convolve(np.abs(x), np.ones(k) / k, mode="same")
 
 
+def _first_crossing(env: np.ndarray, start: int, stop: int,
+                    frac: float = 0.40) -> int:
+    """Onset of the loudest note inside a window, or -1.
+
+    Anchoring on the peak and walking back keeps a note's own tail (or the
+    tail of the previous one) from being mistaken for its attack.
+    """
+    lo = max(0, int(start))
+    hi = min(int(env.size), int(stop))
+    if hi <= lo:
+        return -1
+    seg = env[lo:hi]
+    peak = int(np.argmax(seg))
+    thr = float(seg[peak]) * frac
+    j = peak
+    while j > 0 and seg[j] > thr:
+        j -= 1
+    return lo + j + 1
+
+
+def _delay_by_correlation(env: np.ndarray, start1: int, gap: float) -> float | None:
+    """Delay of the second pass relative to the first, in ms.
+
+    Correlating the two envelopes uses the shape of the whole melody instead of
+    individual attacks: a single note's onset can drift by 20 ms depending on
+    how its attack is shaped, but the melody as a whole cannot.
+    """
+    import scipy.signal as sig
+
+    a0 = max(0, start1)
+    a1 = min(env.size, a0 + int(pass_length_s() * SR))
+    if a1 - a0 < int(0.5 * SR):
+        return None
+    b0 = max(0, start1 + int((gap - 0.60) * SR))
+    b1 = min(env.size, start1 + int((gap + 0.60 + pass_length_s()) * SR))
+    ea = env[a0:a1].astype(np.float64)
+    eb = env[b0:b1].astype(np.float64)
+    if eb.size <= ea.size:
+        return None
+
+    ea = ea - ea.mean()
+    eb = eb - eb.mean()
+    corr = sig.fftconvolve(eb, ea[::-1], mode="valid")
+    idx = int(np.argmax(corr))
+
+    # parabolic refinement for sub-sample precision
+    frac = 0.0
+    if 0 < idx < corr.size - 1:
+        y0, y1, y2 = corr[idx - 1], corr[idx], corr[idx + 1]
+        denom = (y0 - 2 * y1 + y2)
+        if abs(denom) > 1e-12:
+            frac = 0.5 * (y0 - y2) / denom
+    lag_samples = (b0 + idx + frac) - a0
+    return (lag_samples / SR - gap) * 1000.0
+
+
 def _note_onsets(env: np.ndarray, anchor: int, phase_offset_s: float,
                  count: int) -> list[int]:
     """Locate each note's attack, predicted from the first one heard."""
@@ -126,8 +182,6 @@ def _note_onsets(env: np.ndarray, anchor: int, phase_offset_s: float,
         if hi <= lo:
             continue
         seg = env[lo:hi]
-        # anchor on this note's peak, then walk back to its attack: the tail
-        # of the previous note would otherwise look like an early onset
         peak = int(np.argmax(seg))
         thr = float(seg[peak]) * 0.35
         j = peak
@@ -248,23 +302,28 @@ def _balance_gains(peak_a: float, peak_b: float) -> tuple[float, float]:
 
 
 def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
-            reps: int = 0, agreement_ms: float = 10.0) -> dict:
+            reps: int = 0, agreement_ms: float = 22.0) -> dict:
     """Measure until two runs agree; ``reps`` is ignored (kept for callers)."""
     if not (tap_id and a_id and b_id and mic_id):
         return {"error": "missing device", "delta_ms": None}
 
     peak_a, peak_b = _probe(tap_id, mic_id, (1.0, 1.0))
     gain_a, gain_b = _balance_gains(peak_a, peak_b)
+    # the first pass after start-up is often still filling the Bluetooth
+    # buffer and reads as silence; give it a moment before measuring
+    time.sleep(1.2)
 
     runs: list[dict] = []
-    for _ in range(3):
+    for attempt in range(4):
+        if attempt:
+            time.sleep(0.3)
         res = _measure_once(tap_id, a_id, b_id, mic_id, gain_a, gain_b)
         runs.append(res)
 
         # one pass already contains several note pairs; if they agree with
         # each other there is nothing a repeat can add
         if (not res.get("error") and len(runs) == 1
-                and res.get("spread_ms", 99.0) <= 8.0
+                and res.get("spread_ms", 99.0) <= 3.0
                 and res.get("confidence", 0.0) >= 0.8
                 and res.get("pairs", 0) >= 4):
             res.update(gains=[gain_a, gain_b],
@@ -276,7 +335,7 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
             values = sorted(r["delta_ms"] for r in good)
             if values[-1] - values[0] <= agreement_ms:
                 return {
-                    "delta_ms": float(round(float(np.median(values)), 1)),
+                    "delta_ms": float(round(float(np.mean(values)), 1)),
                     "spread_ms": float(round(values[-1] - values[0], 1)),
                     "runs": len(good),
                     "confidence": float(min(r["confidence"] for r in good)),
@@ -347,11 +406,19 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
                 "trace": {"duration": x.size / SR, "raw": _downsample(np.abs(x)),
                           "band_a": [], "band_b": [], "onsets_a": [], "onsets_b": []}}
     start1 = int(hits[0])
-    start2 = start1 + int(gap * SR)
+    # The second pass cannot be predicted from the schedule: the whole point is
+    # that it may be hundreds of milliseconds late.  Find its first note in a
+    # wide window, then count from there.
+    band_lo = start1 + int((gap - 0.60) * SR)
+    band_hi = start1 + int((gap + 0.60) * SR)
+    start2 = _first_crossing(env, band_lo, band_hi)
+    if start2 < 0:
+        start2 = start1 + int(gap * SR)
 
     # refine each note inside its own pass, anchored on the correlation
     on_a = _note_onsets(env, start1, 0.0, count)
     on_b = _note_onsets(env, start2, 0.0, count)
+
     anchor = start1
 
     gap_s = int(gap * SR)
@@ -377,14 +444,24 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
         "freq_b": 0.0,
     }
 
+    # the notes are evenly spaced: if the spacing is off, an anchor landed on
+    # the wrong note and the whole pairing is garbage
+    for seq in (on_a, on_b):
+        for i in range(1, len(seq)):
+            step = (seq[i] - seq[i - 1]) / SR
+            if abs(step - NOTE_GAP_S) > 0.16:
+                return {"error": "unstable", "delta_ms": None, "trace": trace}
+
     n = min(len(on_a), len(on_b))
     if n < 3:
         return {"error": "clicks not detected", "delta_ms": None, "trace": trace}
 
     diffs = np.array([((on_b[i] - on_a[i]) / SR - gap) * 1000.0 for i in range(n)])
-    med = float(np.median(diffs))
-    agree = float(np.mean(np.abs(diffs - med) < 30.0))
-    mad = float(np.median(np.abs(diffs - med)))
+    pair_med = float(np.median(diffs))
+    agree = float(np.mean(np.abs(diffs - pair_med) < 30.0))
+    mad = float(np.median(np.abs(diffs - pair_med)))
+
+    med = pair_med
     if abs(med) > MAX_LAG_S * 1000:
         return {"error": "difference out of range", "delta_ms": None, "trace": trace}
     return {"delta_ms": float(round(med, 1)), "spread_ms": float(round(mad, 1)),

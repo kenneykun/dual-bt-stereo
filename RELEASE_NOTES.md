@@ -9,6 +9,10 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Fix**: the Align button did nothing -- a missing measure import raised a NameError
+  that Tk swallowed
+- **Timing rework**: notes are spaced 0.70 s apart and the second pass is anchored on its
+  own first note, so delays up to +/-600 ms are measured instead of silently missed
 - **Volume is now an in-app gain**: the endpoint volume turned out to be unreliable as a volume
   control (measured on Realtek: the loopback tap sits before the volume stage, so 5 % was
   *louder* than 100 %). The samples handed to the speakers are now scaled directly; the
@@ -100,6 +104,9 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **修复**：「对齐校准」点了没反应——measure 模块没导入，NameError 被 Tk 吞掉了
+- **时序重做**：音符间隔 0.70 秒，第二遍用自己的第一个音独立锚定，
+  能覆盖 ±600 ms 的延迟而不是漏掉
 - **音量改为程序内增益**：端点音量当音量控制并不可靠（实测 Realtek 的环回抓取点在音量之前，
   5% 反而比 100% 更大）。现在直接缩放送给音箱的样本；键盘音量键仍然可用，
   程序把端点变化当作输入读取后立即复位

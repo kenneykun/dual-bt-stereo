@@ -19,7 +19,7 @@ import customtkinter as ctk
 from PIL import Image, ImageTk
 
 from . import bt as bt_mod
-from . import config, devices, presets
+from . import config, devices, measure, presets
 from . import layout as layout_mod
 from .engine import Bridge
 from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
