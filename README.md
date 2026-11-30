@@ -170,16 +170,18 @@ to guess — a flat lane means that speaker was never heard:
 
 ### The calibration sound
 
-The latency step does not play a sine beep: it plays a **synthesised piano note** —
-A4 (440 Hz) on the left channel and F#6 (1480 Hz) on the right, with a fast attack,
-an exponential decay and five partials.
+The latency step plays the opening phrase of **Twinkle Twinkle Little Star**
+(C C G G A A G) on a synthesised piano: first the whole phrase on the left
+channel, then again on the right.
 
-The two pitches are chosen so their harmonics do not collide: 440 has partials at
-880 / 1320 / 1760, all far enough from 1480 that the app can still separate the two
-speakers by frequency -- while your ears hear two notes instead of two buzzers.
+The two passes are separated in time, so there is no "which speaker made this
+sound" ambiguity -- the app pairs the same note from each pass, and the arrival
+difference minus the scheduled gap is the real latency difference.
 
-> The metronome (*Single speaker* / *Both speakers*) keeps the short woodblock tick:
-> that test needs a crisp transient so a "double click" is audible.
+> Why not play both at once: any two simultaneous pitches leak into each other
+> (A4's third harmonic sits at 1320 Hz, only 160 Hz from 1480 Hz), and when one
+> speaker is quieter the leak wins -- the result was right sometimes and wrong
+> others. Separating the passes removes the problem, and it sounds like music.
 
 ### Microphone measurement (optional)
 

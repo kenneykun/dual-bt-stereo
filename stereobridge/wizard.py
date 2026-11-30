@@ -497,7 +497,7 @@ class Wizard(ctk.CTkToplevel):
         self.simple_result = ctk.CTkLabel(box, text="", font=F(22, "bold"),
                                           text_color=OK)
         self.simple_result.pack(pady=(0, 4))
-        ctk.CTkLabel(box, text=T("波形：上=麦克风原始，中=A，下=B"),
+        ctk.CTkLabel(box, text=T("波形：上=麦克风原始，中=第一遍 A，下=第二遍 B"),
                      font=F(10), text_color=MUTED).pack(pady=(6, 0))
         self.wave = tk.Canvas(box, width=560, height=108, bg=CARD_HI,
                               highlightthickness=0)
@@ -927,9 +927,9 @@ class Wizard(ctk.CTkToplevel):
 
         lanes = [
             (T("麦克风"), trace.get("raw") or [], [], MUTED),
-            (f"A {float(trace.get('freq_a') or 0):.0f} Hz",
+            (T("第一遍 A"),
              trace.get("band_a") or [], trace.get("onsets_a") or [], ACCENT),
-            (f"B {float(trace.get('freq_b') or 0):.0f} Hz",
+            (T("第二遍 B"),
              trace.get("band_b") or [], trace.get("onsets_b") or [], OK),
         ]
         peak_a = float(trace.get("peak_a") or 0.0)

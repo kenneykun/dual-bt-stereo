@@ -45,6 +45,9 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "第一遍 A": "Pass 1 (A)",
+    "第二遍 B": "Pass 2 (B)",
+    "波形：上=麦克风原始，中=第一遍 A，下=第二遍 B": "Waveform: top = raw mic, middle = pass 1 (A), bottom = pass 2 (B)",
     "进入向导并启用": "Open the wizard",
     "已取消。": "Cancelled.",
     "完成。回到向导里选它作为监听源即可。": "Done. Pick it as the tap device in the wizard.",

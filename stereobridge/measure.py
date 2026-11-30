@@ -1,10 +1,18 @@
-"""Per-burst pairing instead of a global correlation.
+"""Microphone-based latency measurement, using a short melody as the probe.
 
-The earlier version cross-correlated the whole envelopes, which a single
-spurious peak could drag anywhere.  Bursts are now paired one-to-one, the
-median difference is the answer, and the fraction that agree is the
-confidence -- both of which are meaningful numbers.
+Repeating one note ten times is unpleasant, so the probe is the opening phrase
+of Twinkle Twinkle Little Star.  The melody is played twice -- once on each
+speaker -- and corresponding note onsets are paired; the difference between
+their arrival times, minus the scheduled gap, is the latency difference.
+
+Why a melody rather than two tones at once: any two simultaneous pitches leak
+into each other's band (A4's third harmonic sits 160 Hz from F#6), and a quiet
+speaker lets the leak win.  Separating the two passes in *time* makes that
+impossible, and it sounds like music while it runs.
 """
+from __future__ import annotations
+
+import statistics
 import threading
 import time
 
@@ -13,14 +21,30 @@ import numpy as np
 from . import devices, testaudio
 
 SR = 48000
-GAP_S = 1.0
 LEAD_S = 1.0
-AMPLITUDE = 0.35
-FREQ_A = 440.0          # A4 -- left channel marker
-FREQ_B = 1480.0         # F#6 -- right marker (3.36:1, no harmonic overlap)
-NOTE_S = 0.60           # note length
-DEMOD_MS = 10.0
+NOTE_S = 0.46
+NOTE_GAP_S = 0.52        # note-to-note spacing inside one pass
+PASS_GAP_S = 0.70        # silence between the two passes
+AMPLITUDE = 0.34
 MAX_LAG_S = 0.60
+SEARCH_S = 0.22          # +/- around a predicted onset
+
+# Twinkle Twinkle Little Star, first phrase: C C G G A A G
+MELODY = (523.25, 523.25, 783.99, 783.99, 880.00, 880.00, 783.99)
+
+
+def microphones() -> list[tuple[str, str]]:
+    """[(id, name)] for every usable capture endpoint."""
+    import soundcard as sc
+    out = []
+    for m in sc.all_microphones(include_loopback=False):
+        try:
+            if not _is_real_mic(m.name):
+                continue
+            out.append((m.id, m.name))
+        except Exception:
+            continue
+    return out
 
 
 _VIRTUAL_MIC = ("立体声混音", "stereo mix", "what u hear", "loopback",
@@ -35,19 +59,6 @@ def _is_real_mic(name: str) -> bool:
     return not any(k.lower() in low for k in _VIRTUAL_MIC)
 
 
-def microphones() -> list[tuple[str, str]]:
-    import soundcard as sc
-    out = []
-    for m in sc.all_microphones(include_loopback=False):
-        try:
-            if not _is_real_mic(m.name):
-                continue
-            out.append((m.id, m.name))
-        except Exception:
-            continue
-    return out
-
-
 def _open_mic(mic_id: str):
     import soundcard as sc
     for m in sc.all_microphones(include_loopback=False):
@@ -56,62 +67,84 @@ def _open_mic(mic_id: str):
     return sc.default_microphone()
 
 
-def _burst(freq: float) -> np.ndarray:
-    """A piano note rather than a bare sine -- calibration is heard repeatedly."""
-    return testaudio.piano_note(freq, NOTE_S, SR, AMPLITUDE)
+def onsets_in_pass() -> list[float]:
+    """Scheduled onset of every note inside one pass, in seconds."""
+    return [k * NOTE_GAP_S for k in range(len(MELODY))]
 
 
-def _track(reps: int) -> np.ndarray:
-    a, b = _burst(FREQ_A), _burst(FREQ_B)
-    total = int(SR * (LEAD_S + reps * GAP_S + 1.0))
-    out = np.zeros((total, 2), dtype=np.float32)
-    for k in range(reps):
-        start = int((LEAD_S + k * GAP_S) * SR)
-        seg = min(len(a), total - start)
-        out[start:start + seg, 0] += a[:seg]
-        out[start:start + seg, 1] += b[:seg]
+def pass_length_s() -> float:
+    return len(MELODY) * NOTE_GAP_S
+
+
+def _phrase() -> np.ndarray:
+    """One pass of the melody, mono, with silence padded to the pass length."""
+    total = int(SR * pass_length_s())
+    out = np.zeros(total, dtype=np.float32)
+    for k, freq in enumerate(MELODY):
+        note = testaudio.piano_note(freq, NOTE_S, SR, AMPLITUDE)
+        start = int(k * NOTE_GAP_S * SR)
+        seg = min(len(note), total - start)
+        out[start:start + seg] += note[:seg]
     return out
 
 
-def _demod(x: np.ndarray, freq: float) -> np.ndarray:
-    n = np.arange(x.size)
-    mixed = x * np.exp(-2j * np.pi * freq * n / SR)
-    k = max(1, int(SR * DEMOD_MS / 1000.0))
-    return np.abs(np.convolve(mixed, np.ones(k) / k, mode="same"))
+def _track() -> np.ndarray:
+    """Left channel: first pass. Right channel: the same phrase, later."""
+    phrase = _phrase()
+    total = int(SR * (LEAD_S + 2 * pass_length_s() + PASS_GAP_S + 0.8))
+    out = np.zeros((total, 2), dtype=np.float32)
+    start = int(LEAD_S * SR)
+    out[start:start + len(phrase), 0] += phrase
+    start2 = int((LEAD_S + pass_length_s() + PASS_GAP_S) * SR)
+    out[start2:start2 + len(phrase), 1] += phrase
+    return out
+
+
+def _pass_gap_s() -> float:
+    return pass_length_s() + PASS_GAP_S
+
+
+def _envelope(x: np.ndarray, ms: float = 4.0) -> np.ndarray:
+    k = max(1, int(SR * ms / 1000.0))
+    return np.convolve(np.abs(x), np.ones(k) / k, mode="same")
+
+
+def _note_onsets(env: np.ndarray, anchor: int, phase_offset_s: float,
+                 count: int) -> list[int]:
+    """Locate each note's attack, predicted from the first one heard."""
+    found: list[int] = []
+    span = int(SEARCH_S * SR)
+    for k in range(count):
+        pred = anchor + int((phase_offset_s + k * NOTE_GAP_S) * SR)
+        lo, hi = max(0, pred - span), min(env.size, pred + span)
+        if hi <= lo:
+            continue
+        seg = env[lo:hi]
+        # anchor on this note's peak, then walk back to its attack: the tail
+        # of the previous note would otherwise look like an early onset
+        peak = int(np.argmax(seg))
+        thr = float(seg[peak]) * 0.35
+        j = peak
+        while j > 0 and seg[j] > thr:
+            j -= 1
+        found.append(lo + j + 1)
+    return found
 
 
 def _downsample(x: np.ndarray, n: int = 700) -> list[float]:
-    """Peak-preserving downsample, so a short burst still shows up."""
     x = np.asarray(x, dtype=np.float32).reshape(-1)
     if x.size <= n:
         return [float(v) for v in x]
     k = x.size // n
-    trimmed = x[: k * n].reshape(n, k)
-    return [float(v) for v in trimmed.max(axis=1)]
-
-
-def _burst_onsets(env: np.ndarray, reps: int) -> list[int]:
-    """Rising edges above a fraction of the band's own peak."""
-    if env.size == 0 or not np.isfinite(env).all():
-        return []
-    thr = env.max() * 0.45
-    above = env > thr
-    edges = np.flatnonzero(np.diff(above.astype(np.int8)) == 1)
-    picked: list[int] = []
-    for e in edges:
-        if not picked or (e - picked[-1]) > int(0.4 * SR):
-            picked.append(int(e))
-    if len(picked) > reps:
-        picked = picked[:reps]
-    return picked
+    return [float(v) for v in x[: k * n].reshape(n, k).max(axis=1)]
 
 
 def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
-            reps: int = 5, agreement_ms: float = 10.0) -> dict:
-    """Measure, and only return a value two consecutive runs agree on."""
+            reps: int = 0, agreement_ms: float = 10.0) -> dict:
+    """Measure until two runs agree; ``reps`` is ignored (kept for callers)."""
     runs: list[dict] = []
     for _ in range(3):
-        res = _measure_once(tap_id, a_id, b_id, mic_id, reps)
+        res = _measure_once(tap_id, a_id, b_id, mic_id)
         runs.append(res)
         good = [r for r in runs if not r.get("error")]
         if len(good) >= 2:
@@ -130,21 +163,19 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
         return {"error": "unstable", "delta_ms": None,
                 "values": [r["delta_ms"] for r in good],
                 "trace": good[-1].get("trace")}
-    # surface the most specific reason instead of a generic failure
     for r in runs:
-        if r.get("error") and r["error"] != "":
+        if r.get("error"):
             return r
     return good[0] if good else {"error": "measurement failed", "delta_ms": None}
 
 
-def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
-                  reps: int) -> dict:
+def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str) -> dict:
     if not (tap_id and a_id and b_id and mic_id):
         return {"error": "missing device", "delta_ms": None}
     if len({tap_id, a_id, b_id}) < 3:
         return {"error": "tap must differ from both speakers", "delta_ms": None}
 
-    track = _track(reps)
+    track = _track()
     frames = len(track) + int(SR * 0.8)
     captured: dict = {}
     mic = _open_mic(mic_id)
@@ -172,20 +203,30 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
     if x.size < SR:
         return {"error": "recording too short", "delta_ms": None}
 
-    env_a = _demod(x, FREQ_A)
-    env_b = _demod(x, FREQ_B)
-    loudest = max(env_a.max(), env_b.max())
-    if loudest <= 0:
-        return {"error": "silent", "delta_ms": None}
-    ratio = min(env_a.max(), env_b.max()) / loudest
-    if ratio < 0.15:
-        # almost always a speakerphone mic: its echo cancellation removes
-        # the sound of its own speaker, so that side never reaches the mic
-        return {"error": "one_side_silent", "delta_ms": None,
-                "ratio": round(float(ratio), 3)}
+    env = _envelope(x)
+    # the recording starts before playback: find what was actually heard first
+    thr_all = float(env.max()) * 0.35
+    hits = np.flatnonzero(env > thr_all)
+    if hits.size < 4:
+        return {"error": "clicks not detected", "delta_ms": None,
+                "trace": {"duration": x.size / SR, "raw": _downsample(np.abs(x)),
+                          "band_a": [], "band_b": [], "onsets_a": [], "onsets_b": []}}
+    anchor = int(hits[0])
 
-    on_a = _burst_onsets(env_a, reps)
-    on_b = _burst_onsets(env_b, reps)
+    count = len(MELODY)
+    gap = _pass_gap_s()
+    on_a = _note_onsets(env, anchor, 0.0, count)
+    on_b = _note_onsets(env, anchor, gap, count)
+
+    gap_s = int(gap * SR)
+    env_a = np.zeros_like(env)
+    env_b = np.zeros_like(env)
+    env_a[max(0, anchor - int(0.1 * SR)):
+          min(env.size, anchor + int(pass_length_s() * SR) + int(0.5 * SR))] = \
+        env[max(0, anchor - int(0.1 * SR)):
+            min(env.size, anchor + int(pass_length_s() * SR) + int(0.5 * SR))]
+    b_from = anchor + gap_s - int(0.1 * SR)
+    env_b[max(0, b_from):] = env[max(0, b_from):]
 
     trace = {
         "duration": x.size / SR,
@@ -194,20 +235,21 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
         "band_b": _downsample(env_b),
         "onsets_a": [o / SR for o in on_a],
         "onsets_b": [o / SR for o in on_b],
-        "peak_a": float(env_a.max()),
-        "peak_b": float(env_b.max()),
-        "freq_a": FREQ_A,
-        "freq_b": FREQ_B,
+        "peak_a": float(env_a.max()) if env_a.size else 0.0,
+        "peak_b": float(env_b.max()) if env_b.size else 0.0,
+        "freq_a": 0.0,
+        "freq_b": 0.0,
     }
-    if len(on_a) < 2 or len(on_b) < 2:
-        return {"error": "clicks not detected", "delta_ms": None, "trace": trace}
 
     n = min(len(on_a), len(on_b))
-    diffs = np.array([(on_b[i] - on_a[i]) / SR * 1000.0 for i in range(n)])
+    if n < 3:
+        return {"error": "clicks not detected", "delta_ms": None, "trace": trace}
+
+    diffs = np.array([((on_b[i] - on_a[i]) / SR - gap) * 1000.0 for i in range(n)])
     med = float(np.median(diffs))
     agree = float(np.mean(np.abs(diffs - med) < 30.0))
     if abs(med) > MAX_LAG_S * 1000:
-        return {"error": "difference out of range", "delta_ms": None}
+        return {"error": "difference out of range", "delta_ms": None, "trace": trace}
     return {"delta_ms": float(round(med, 1)), "confidence": round(agree, 2),
             "runs": 1, "error": "", "trace": trace}
 
