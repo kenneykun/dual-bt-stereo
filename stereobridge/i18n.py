@@ -54,6 +54,13 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "另一只用下面的「双箱同步」对齐。": "align the other with \"Both speakers\" below.",
+    "」上，回声消除听不到它。同一设备没有传输延迟，这一侧不用补偿；": "\"; its echo cancellation cannot hear it. Same device, no transport delay, so this side needs no correction; ",
+    "麦克风在「": "The microphone is on \"",
+    "麦克风属于 ": "The microphone belongs to ",
+    "，它的回声消除听不到这只音箱。": ", and its echo cancellation cannot hear that speaker.",
+    "同一设备的麦克风和音箱之间没有传输延迟，这一侧不需要补偿；": "A mic and speaker on the same device have no transport delay, so that side needs no correction; ",
+    "另一只请用下面的「双箱同步」听感对齐。": "align the other one with the listening test below.",
     "波形：上=麦克风原始，中=A，下=B": "Waveform: top = raw mic, middle = A, bottom = B",
     "测一次后这里会显示麦克风实际录到的内容": "Run a measurement to see what the microphone actually recorded",
     "麦克风": "Microphone",

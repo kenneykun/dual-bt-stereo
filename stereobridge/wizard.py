@@ -388,12 +388,29 @@ class Wizard(ctk.CTkToplevel):
 
     # -- 延迟校准：两种形态 ----------------------------------------------
     def _s_latency(self, parent) -> None:
-        """Microphone present -> minimal UI; otherwise the full manual one."""
+        """Pick the simplest path that can actually work.
+
+        A mic that sits on one of the speakers cannot measure that speaker:
+        echo cancellation removes its own sound.  For the same device the
+        mic/speaker pair has no transport delay anyway, so there is nothing
+        to compensate on that side -- say so and use the listening test.
+        """
         mics = measure.microphones()
-        if mics and not getattr(self, "_lat_manual", False):
+        manual = getattr(self, "_lat_manual", False)
+        shared = self._mic_owner(mics) if mics else ""
+        if mics and not manual and not shared:
             self._s_latency_simple(parent, mics)
         else:
-            self._s_latency_full(parent, mics)
+            self._s_latency_full(parent, mics, shared)
+
+    def _mic_owner(self, mics) -> str:
+        """Name of the speaker this microphone is attached to, or ''."""
+        for _, name in mics:
+            for d in self.app.devices:
+                key = d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name
+                if key and len(key) >= 4 and key[:8] in name:
+                    return d.name
+        return ""
 
     def _best_mic_index(self, mics) -> int:
         """Prefer a mic that is NOT attached to one of the speakers.
@@ -486,8 +503,18 @@ class Wizard(ctk.CTkToplevel):
         except Exception:
             return ""
 
-    def _s_latency_full(self, parent, mics=None) -> None:
+    def _s_latency_full(self, parent, mics=None, shared="") -> None:
         self._lat_simple = False
+        if shared:
+            box = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=10)
+            box.pack(fill="x", padx=24, pady=(8, 0))
+            ctk.CTkLabel(
+                box,
+                text=(f"{T('麦克风在「')}{shared}"
+                      f"{T('」上，回声消除听不到它。同一设备没有传输延迟，这一侧不用补偿；')}"
+                      f"{T('另一只用下面的「双箱同步」对齐。')}"),
+                font=F(11), text_color=WARN, wraplength=600,
+                justify="left", anchor="w").pack(anchor="w", padx=12, pady=8)
         self._taps = []
         self._t0 = None
         self._track_done = True

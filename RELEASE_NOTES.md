@@ -9,6 +9,9 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the calibration step went silent — starting a measurement muted both
   channels before playing into them
+- **Same-device mic -> hint, not a failed measurement** — a mic that sits on one of
+  the speakers cannot hear it (echo cancellation), so that case now says so and
+  sends you to the listening test instead of measuring into a wall
 - **Waveform debug view** — the calibration step draws what the mic actually recorded,
   split into raw / speaker A / speaker B, with the detected onsets marked
 - **Minimal calibration** — when a microphone exists the step collapses to one big
@@ -55,6 +58,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
 - **任何输出端点都能当一路**：蓝牙音箱、USB 音箱、3.5mm 接口、HDMI、USB 声卡，
   最多 8 路、可自由混合
 - **修复**：校准页没声音——开始测量时先把两路静音了，再往静音的输出里播放
+- **麦克风属于音箱时改为提示**：这种麦克风听不到音箱自己（回声消除），
+  现在直接说明并引导到听感校准，而不是硬测一堵墙
 - **波形调试视图**：校准页画出麦克风实际录到的内容，分「原始 / A 段 / B 段」三条轨，
   并标出检测到的起点，测不准时一眼看出是哪一侧没收到
 - **极简校准**：检测到麦克风时，校准页收成一个按钮；测量跑两次互相验证，失败会说明原因
