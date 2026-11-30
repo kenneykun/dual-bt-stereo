@@ -307,7 +307,7 @@ Day to day you only need this screen:
 
 - **Devices** — one dropdown each for tap device, left and right; Bluetooth devices are tagged `[BT]`.
 - **Presets** — a row of six buttons, applied to the selected channel.
-- **Level & alignment** — loudness balance between the two speakers (speakers differ in sensitivity).
+- **Level & alignment** — one **master volume** slider (both speakers move together, so the balance is preserved) plus **Auto level**: it compares the two sides with the microphone and pulls the louder one down to the quieter one, so calibrating only ever gets softer.
 - **Status bar** — capture level, per-sink buffer fill and drift correction, underrun counts.
 
 ### Sound presets

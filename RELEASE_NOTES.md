@@ -9,6 +9,10 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Faster calibration**: a single pass of five notes is accepted when its note pairs
+  agree, so the usual run is ~11 s instead of three full playbacks
+- **Home page simplified**: one master volume slider plus an *Auto level* button
+  (it only ever turns the louder speaker down)
 - **Calibration plays a melody**: the first phrase of Twinkle Twinkle, once per
   speaker, instead of repeated tones -- and the two passes are separated in time so
   harmonic leakage can no longer make the measurement wrong
@@ -80,6 +84,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **校准更快**：一遍 5 个音就能采信（音符之间自洽即可），常见情况约 11 秒，不再放三遍
+- **首页简化**：只保留总音量滑块和「音量自动校准」按钮（只会把响的一侧调小）
 - **校准音改成《小星星》**：两只音箱各播一遍，取代重复的单音；
   两遍在时间上分开，谐波泄漏再也不会把测量带偏
 - **校准音换成钢琴音**：A4 / F#6 两个音符合成，取代刺耳的正弦波；

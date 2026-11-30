@@ -45,6 +45,15 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "总音量": "Master volume",
+    "音量自动校准": "Auto level",
+    "两只音箱灵敏度不同时，点一下自动调平；它会往安静的一侧看齐，不会突然变响": "One click evens out speakers of different sensitivity; it targets the quieter side, so it never gets louder.",
+    "先启动音频桥": "Start the bridge first",
+    "需要麦克风才能测": "A microphone is needed",
+    "正在比较两只音箱的响度…": "Comparing the two speakers…",
+    "测不出来：": "Could not measure: ",
+    "两侧已经一致": "Both sides already match",
+    "已平衡，修正 ": "Balanced, corrected by ",
     "第一遍 A": "Pass 1 (A)",
     "第二遍 B": "Pass 2 (B)",
     "波形：上=麦克风原始，中=第一遍 A，下=第二遍 B": "Waveform: top = raw mic, middle = pass 1 (A), bottom = pass 2 (B)",

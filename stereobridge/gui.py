@@ -1357,30 +1357,108 @@ class App(ctk.CTk):
                       hover_color=LINE, text_color=TEXT,
                       command=self.click_test).pack(side="right")
 
-        self.vol_rows = [
-            SliderRow(card, 1, T("左"), -40, 12, self.cfg.sinks[0].gain_db,
-                      lambda v: f"{v:+.1f} dB", lambda v, i=0: self._on_vol(i, v), 0.5),
-            SliderRow(card, 2, T("右"), -40, 12, self.cfg.sinks[1].gain_db,
-                      lambda v: f"{v:+.1f} dB", lambda v, i=1: self._on_vol(i, v), 0.5),
-        ]
-        for r in self.vol_rows:
-            r.slider.grid_configure(pady=(2, 10))
-        ctk.CTkLabel(card, text=T("两只音箱灵敏度不同时，用这里把响度调平"),
+        self.master_row = SliderRow(card, 1, T("总音量"), -40, 12,
+                                    self._master_value(),
+                                    lambda v: f"{v:+.1f} dB",
+                                    self._on_master, 0.5)
+        self.master_row.slider.grid_configure(pady=(2, 8))
+
+        bar = ctk.CTkFrame(card, fg_color="transparent")
+        bar.grid(row=2, column=0, columnspan=3, sticky="w", padx=20, pady=(0, 6))
+        self.balance_btn = ctk.CTkButton(
+            bar, text=T("音量自动校准"), width=130, height=32, corner_radius=10,
+            font=F(12), fg_color=CARD_HI, hover_color=LINE, text_color=TEXT,
+            command=self.auto_balance)
+        self.balance_btn.pack(side="left")
+        self.balance_note = ctk.CTkLabel(
+            bar, text="", font=F(11), text_color=MUTED)
+        self.balance_note.pack(side="left", padx=10)
+
+        ctk.CTkLabel(card, text=T("两只音箱灵敏度不同时，点一下自动调平；"
+                                  "它会往安静的一侧看齐，不会突然变响"),
                      font=F(11), text_color=MUTED
                      ).grid(row=3, column=0, columnspan=3, sticky="w",
                             padx=20, pady=(0, 14))
 
-    def _on_vol(self, idx: int, value: float) -> None:
-        self.cfg.sinks[idx].gain_db = round(value, 2)
-        if self.link_var.get():
-            other = 1 - idx
-            self.cfg.sinks[other].gain_db = round(value, 2)
-            self.vol_rows[other].set(value)
+    def _master_value(self) -> float:
+        return round((self.cfg.sinks[0].gain_db + self.cfg.sinks[1].gain_db) / 2.0, 1)
+
+    def _on_master(self, value: float) -> None:
+        """Move both channels together, keeping the balance between them."""
+        current = self._master_value()
+        shift = round(value, 2) - current
+        for sink in self.cfg.sinks:
+            sink.gain_db = round(max(-40.0, min(12.0, sink.gain_db + shift)), 2)
         self.push()
+        try:
+            self.master_row.set(self._master_value())
+        except Exception:
+            pass
+
+    def auto_balance(self) -> None:
+        """Measure which side is louder and even them out, softly."""
+        cfg = self.cfg
+        if not cfg.tap_device_id:
+            self.balance_note.configure(text=T("先选监听源"), text_color=WARN)
+            return
+        if not (self.bridge and self.bridge.running):
+            self.balance_note.configure(text=T("先启动音频桥"), text_color=WARN)
+            return
+        mics = measure.microphones()
+        if not mics:
+            self.balance_note.configure(text=T("需要麦克风才能测"), text_color=WARN)
+            return
+
+        mic_id = mics[0][0]
+        for mid, name in mics:
+            if "realtek" in name.lower() or "麦克风" in name:
+                mic_id = mid
+                break
+        self.balance_btn.configure(state="disabled", text=T("测量中…"))
+        self.balance_note.configure(text=T("正在比较两只音箱的响度…"), text_color=WARN)
+
+        def work() -> None:
+            devices.com_init()
+            try:
+                result = measure.level_delta_db(cfg.tap_device_id, mic_id)
+            except Exception as exc:
+                result = {"error": str(exc)}
+            finally:
+                devices.com_uninit()
+            try:
+                self.after(0, lambda: self._balance_done(result))
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _balance_done(self, result: dict) -> None:
+        self.balance_btn.configure(state="normal", text=T("音量自动校准"))
+        if result.get("error"):
+            self.balance_note.configure(
+                text=f"{T('测不出来：')}{result['error']}", text_color=DANGER)
+            return
+        delta_db = float(result["delta_db"])
+        if abs(delta_db) < 1.0:
+            self.balance_note.configure(text=T("两侧已经一致"), text_color=OK)
+            return
+        # bring the louder side down to the quieter one: quieter overall
+        cfg = self.cfg
+        if delta_db > 0:
+            cfg.sinks[0].gain_db = round(max(-40.0, cfg.sinks[0].gain_db - delta_db), 2)
+        else:
+            cfg.sinks[1].gain_db = round(max(-40.0, cfg.sinks[1].gain_db + delta_db), 2)
+        self.push()
+        self.master_row.set(self._master_value())
+        self.balance_note.configure(
+            text=f"{T('已平衡，修正 ')}{abs(delta_db):.1f}{T(' dB')}", text_color=OK)
 
     def sync_volumes(self) -> None:
-        for i in (0, 1):
-            self.vol_rows[i].set(self.cfg.sinks[i].gain_db)
+        """One slider now represents both channels."""
+        try:
+            self.master_row.set(self._master_value())
+        except Exception:
+            pass
 
     # -- footer ----------------------------------------------------------
     def _build_footer(self) -> None:

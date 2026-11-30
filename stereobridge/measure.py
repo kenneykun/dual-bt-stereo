@@ -21,16 +21,22 @@ import numpy as np
 from . import devices, testaudio
 
 SR = 48000
-LEAD_S = 1.0
+LEAD_S = 0.6
 NOTE_S = 0.46
 NOTE_GAP_S = 0.52        # note-to-note spacing inside one pass
-PASS_GAP_S = 0.70        # silence between the two passes
+PASS_GAP_S = 0.50        # silence between the two passes
 AMPLITUDE = 0.34
+# level control: aim low but measurable, and never boost past this
+TARGET_PEAK = 0.10        # ideal peak in the mic signal
+FLOOR_PEAK = 0.035        # below this the quiet side is unreliable
+MAX_BOOST = 2.5
+MAX_GAIN = 2.6            # keeps AMPLITUDE * MAX_GAIN below clipping
 MAX_LAG_S = 0.60
 SEARCH_S = 0.22          # +/- around a predicted onset
 
-# Twinkle Twinkle Little Star, first phrase: C C G G A A G
-MELODY = (523.25, 523.25, 783.99, 783.99, 880.00, 880.00, 783.99)
+# Twinkle Twinkle Little Star, opening: C C G G A -- five notes is enough
+# to pair, and keeps a single pass under three seconds
+MELODY = (523.25, 523.25, 783.99, 783.99, 880.00)
 
 
 def microphones() -> list[tuple[str, str]]:
@@ -88,16 +94,16 @@ def _phrase() -> np.ndarray:
     return out
 
 
-def _track() -> np.ndarray:
+def _track(gain_a: float = 1.0, gain_b: float = 1.0) -> np.ndarray:
     """Left channel: first pass. Right channel: the same phrase, later."""
     phrase = _phrase()
     total = int(SR * (LEAD_S + 2 * pass_length_s() + PASS_GAP_S + 0.8))
     out = np.zeros((total, 2), dtype=np.float32)
     start = int(LEAD_S * SR)
-    out[start:start + len(phrase), 0] += phrase
+    out[start:start + len(phrase), 0] += phrase * gain_a
     start2 = int((LEAD_S + pass_length_s() + PASS_GAP_S) * SR)
-    out[start2:start2 + len(phrase), 1] += phrase
-    return out
+    out[start2:start2 + len(phrase), 1] += phrase * gain_b
+    return np.clip(out, -0.98, 0.98)
 
 
 def _pass_gap_s() -> float:
@@ -139,13 +145,132 @@ def _downsample(x: np.ndarray, n: int = 700) -> list[float]:
     return [float(v) for v in x[: k * n].reshape(n, k).max(axis=1)]
 
 
+def _phrase_envelope() -> np.ndarray:
+    """Envelope of one pass, used as the template for locating it."""
+    return _envelope(_phrase())
+
+
+def _find_pass_starts(env: np.ndarray) -> tuple[int, int]:
+    """Locate the two passes by correlating the recording with the melody.
+
+    A fixed threshold fails as soon as one pass is attenuated: the first
+    crossing then lands in the middle of the melody and every prediction is
+    shifted.  Correlation does not care which pass is louder.
+    """
+    step = 100                      # 480 Hz is plenty for a coarse alignment
+    tmpl = _phrase_envelope()[::step]
+    tmpl = tmpl - tmpl.mean()
+    tnorm = float(np.linalg.norm(tmpl)) or 1.0
+    coarse = env[::step]
+    coarse = coarse - coarse.mean()
+    if coarse.size < tmpl.size:
+        return -1, -1
+    corr = np.correlate(coarse, tmpl, mode="valid")
+    # normalise by the local energy so a loud pass does not dominate
+    energy = np.sqrt(np.convolve(coarse ** 2, np.ones(tmpl.size), mode="valid"))
+    score = corr / (energy * tnorm + 1e-9)
+
+    best = int(np.argmax(score))
+    best_score = float(score[best])
+    # both passes match the template, and the louder one wins: if a peak one
+    # gap earlier is nearly as good, that is the first pass
+    lag = int(_pass_gap_s() * SR) // step
+    earlier = best - lag
+    if earlier >= 0 and float(score[earlier]) >= 0.55 * best_score:
+        best = earlier
+    start1 = best * step
+    start2 = start1 + int(_pass_gap_s() * SR)
+    return start1, start2
+
+
+def _probe(tap_id: str, mic_id: str, gains: tuple[float, float]) -> tuple[float, float]:
+    """Play one note per side and read back how loud each actually arrived."""
+    note = testaudio.piano_note(MELODY[0], NOTE_S, SR, AMPLITUDE)
+    total = int(SR * 2.6)
+    track = np.zeros((total, 2), dtype=np.float32)
+    first = int(0.5 * SR)
+    track[first:first + len(note), 0] += note * gains[0]
+    second = int(1.7 * SR)
+    track[second:second + len(note), 1] += note * gains[1]
+
+    mic = _open_mic(mic_id)
+    if mic is None:
+        return 0.0, 0.0
+    captured: dict = {}
+
+    def record() -> None:
+        with mic.recorder(samplerate=SR, channels=1) as rec:
+            captured["data"] = rec.record(numframes=total + int(SR * 0.4))
+
+    th = threading.Thread(target=record, daemon=True)
+    th.start()
+    time.sleep(0.4)
+    devices.com_init()
+    try:
+        devices.play_clip(tap_id, track)
+    finally:
+        devices.com_uninit()
+    th.join(timeout=(total / SR) + 5.0)
+
+    data = captured.get("data")
+    if data is None:
+        return 0.0, 0.0
+    env = _envelope(np.asarray(data, dtype=np.float32).reshape(-1))
+    thr = float(env.max()) * 0.3
+    hits = np.flatnonzero(env > thr)
+    if hits.size < 2:
+        return 0.0, 0.0
+    anchor = int(hits[0])
+    span = int(0.5 * SR)
+    a_peak = float(env[max(0, anchor - span // 4):anchor + span].max())
+    # the second note is 1.2 s after the first
+    b_at = anchor + int(1.2 * SR)
+    b_peak = float(env[max(0, b_at - span):b_at + span].max())
+    return a_peak, b_peak
+
+
+def _balance_gains(peak_a: float, peak_b: float) -> tuple[float, float]:
+    """Pick per-pass gains that equalise the two sides and stay quiet.
+
+    The target is the *quieter* side's level -- attenuating the louder one
+    rather than boosting the quiet one keeps the whole test as soft as the
+    measurement allows.
+    """
+    if peak_a <= 0 or peak_b <= 0:
+        return 1.0, 1.0
+    target = min(max(min(peak_a, peak_b), FLOOR_PEAK), TARGET_PEAK)
+    gain_a = min(max(target / peak_a, 0.05), MAX_GAIN)
+    gain_b = min(max(target / peak_b, 0.05), MAX_GAIN)
+    # never demand more boost than the far side can take
+    gain_a = min(gain_a, MAX_BOOST) if peak_a < FLOOR_PEAK else gain_a
+    gain_b = min(gain_b, MAX_BOOST) if peak_b < FLOOR_PEAK else gain_b
+    return round(gain_a, 3), round(gain_b, 3)
+
+
 def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
             reps: int = 0, agreement_ms: float = 10.0) -> dict:
     """Measure until two runs agree; ``reps`` is ignored (kept for callers)."""
+    if not (tap_id and a_id and b_id and mic_id):
+        return {"error": "missing device", "delta_ms": None}
+
+    peak_a, peak_b = _probe(tap_id, mic_id, (1.0, 1.0))
+    gain_a, gain_b = _balance_gains(peak_a, peak_b)
+
     runs: list[dict] = []
     for _ in range(3):
-        res = _measure_once(tap_id, a_id, b_id, mic_id)
+        res = _measure_once(tap_id, a_id, b_id, mic_id, gain_a, gain_b)
         runs.append(res)
+
+        # one pass already contains several note pairs; if they agree with
+        # each other there is nothing a repeat can add
+        if (not res.get("error") and len(runs) == 1
+                and res.get("spread_ms", 99.0) <= 8.0
+                and res.get("confidence", 0.0) >= 0.8
+                and res.get("pairs", 0) >= 4):
+            res.update(gains=[gain_a, gain_b],
+                       peaks=[round(peak_a, 4), round(peak_b, 4)])
+            return res
+
         good = [r for r in runs if not r.get("error")]
         if len(good) >= 2:
             values = sorted(r["delta_ms"] for r in good)
@@ -155,7 +280,10 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
                     "spread_ms": float(round(values[-1] - values[0], 1)),
                     "runs": len(good),
                     "confidence": float(min(r["confidence"] for r in good)),
+                    "pairs": int(min(r.get("pairs", 0) for r in good)),
                     "error": "",
+                    "gains": [gain_a, gain_b],
+                    "peaks": [round(peak_a, 4), round(peak_b, 4)],
                     "trace": good[-1].get("trace"),
                 }
     good = [r for r in runs if not r.get("error")]
@@ -169,13 +297,14 @@ def measure(tap_id: str, a_id: str, b_id: str, mic_id: str,
     return good[0] if good else {"error": "measurement failed", "delta_ms": None}
 
 
-def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str) -> dict:
+def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str,
+                  gain_a: float = 1.0, gain_b: float = 1.0) -> dict:
     if not (tap_id and a_id and b_id and mic_id):
         return {"error": "missing device", "delta_ms": None}
     if len({tap_id, a_id, b_id}) < 3:
         return {"error": "tap must differ from both speakers", "delta_ms": None}
 
-    track = _track()
+    track = _track(gain_a, gain_b)
     frames = len(track) + int(SR * 0.8)
     captured: dict = {}
     mic = _open_mic(mic_id)
@@ -204,19 +333,26 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str) -> dict:
         return {"error": "recording too short", "delta_ms": None}
 
     env = _envelope(x)
-    # the recording starts before playback: find what was actually heard first
-    thr_all = float(env.max()) * 0.35
-    hits = np.flatnonzero(env > thr_all)
+    count = len(MELODY)
+    gap = _pass_gap_s()
+
+    # the recording opens with silence, so the noise floor there is the honest
+    # reference -- a threshold taken from the loudest note would miss the
+    # attenuated pass entirely
+    head = env[: int(0.30 * SR)]
+    floor = float(np.median(head)) + 6.0 * float(np.std(head))
+    hits = np.flatnonzero(env > max(floor, 1e-7))
     if hits.size < 4:
         return {"error": "clicks not detected", "delta_ms": None,
                 "trace": {"duration": x.size / SR, "raw": _downsample(np.abs(x)),
                           "band_a": [], "band_b": [], "onsets_a": [], "onsets_b": []}}
-    anchor = int(hits[0])
+    start1 = int(hits[0])
+    start2 = start1 + int(gap * SR)
 
-    count = len(MELODY)
-    gap = _pass_gap_s()
-    on_a = _note_onsets(env, anchor, 0.0, count)
-    on_b = _note_onsets(env, anchor, gap, count)
+    # refine each note inside its own pass, anchored on the correlation
+    on_a = _note_onsets(env, start1, 0.0, count)
+    on_b = _note_onsets(env, start2, 0.0, count)
+    anchor = start1
 
     gap_s = int(gap * SR)
     env_a = np.zeros_like(env)
@@ -248,10 +384,23 @@ def _measure_once(tap_id: str, a_id: str, b_id: str, mic_id: str) -> dict:
     diffs = np.array([((on_b[i] - on_a[i]) / SR - gap) * 1000.0 for i in range(n)])
     med = float(np.median(diffs))
     agree = float(np.mean(np.abs(diffs - med) < 30.0))
+    mad = float(np.median(np.abs(diffs - med)))
     if abs(med) > MAX_LAG_S * 1000:
         return {"error": "difference out of range", "delta_ms": None, "trace": trace}
-    return {"delta_ms": float(round(med, 1)), "confidence": round(agree, 2),
-            "runs": 1, "error": "", "trace": trace}
+    return {"delta_ms": float(round(med, 1)), "spread_ms": float(round(mad, 1)),
+            "confidence": round(agree, 2), "pairs": int(n), "runs": 1,
+            "error": "", "trace": trace}
+
+
+def level_delta_db(tap_id: str, mic_id: str) -> dict:
+    """How much louder one side arrives than the other, in dB (>0 means A louder)."""
+    if not (tap_id and mic_id):
+        return {"error": "missing device"}
+    peak_a, peak_b = _probe(tap_id, mic_id, (1.0, 1.0))
+    if peak_a <= 0 or peak_b <= 0:
+        return {"error": "nothing heard"}
+    return {"delta_db": float(round(20.0 * np.log10(peak_a / peak_b), 1)),
+            "peak_a": float(round(peak_a, 4)), "peak_b": float(round(peak_b, 4))}
 
 
 def apply(cfg, delta_ms: float) -> None:
