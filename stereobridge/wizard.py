@@ -310,8 +310,10 @@ class Wizard(ctk.CTkToplevel):
 
     def _s_sinks(self, parent) -> None:
         cfg = self.app.cfg
-        usable = [d for d in self.app.devices if d.is_selectable]
-        labels = [d.label for d in self.app.devices]
+        usable = [d for d in self.app.devices
+                  if d.is_selectable and not d.is_virtual_cable]
+        labels = [d.label for d in self.app.devices
+                  if not d.is_virtual_cable]
         self._text(parent, T("选两只音箱。左右可以随时互换，不影响其它设置。"),
                    13, TEXT, "normal", (22, 10))
 

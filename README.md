@@ -109,8 +109,9 @@ to hunt for the download page:
   exe fails silently), then runs it with the vendor's `-i -h` switch; Windows prompts
   once when UAC is enabled, and runs elevated directly when UAC is off;
 - **Uninstall** uses `-u -h`; one more confirmation, nothing left behind;
-- once installed it appears as `CABLE Input`, tagged `[Virtual]`, and is
-  preferred as the tap device.
+- once installed it appears as `CABLE Input`, tagged `[Virtual]`, and is the
+  **default tap** whenever none is chosen; it is never offered as a speaker
+  (a cable produces no sound)
 
 Measured: the install takes about 5 s, and an end-to-end selftest with the cable
 as the tap reports cap=OK with 0 underruns on both sinks.

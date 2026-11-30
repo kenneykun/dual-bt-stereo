@@ -1406,21 +1406,26 @@ class App(ctk.CTk):
             self.log_error(f"{T('枚举设备失败: ')}{exc}")
             return
         labels = [d.label for d in self.devices]
+        sink_labels = [d.label for d in self.devices if not d.is_virtual_cable]
         self.label_to_id = {d.label: d.id for d in self.devices}
         if not labels:
             return
 
-        for menu in [self.tap_menu, *self.sink_menus]:
-            menu.configure(values=labels)
+        self.tap_menu.configure(values=labels)
+        for menu in self.sink_menus:
+            menu.configure(values=sink_labels)
 
         tap = next((d for d in self.devices if d.id == self.cfg.tap_device_id), None)
         if tap is None:
             sink_ids = {s.device_id for s in self.cfg.sinks if s.device_id}
-            tap = next((d for d in self.devices if d.id not in sink_ids),
-                       self.devices[0])
+            tap = (next((d for d in self.devices
+                         if d.is_virtual_cable and d.id not in sink_ids), None)
+                   or next((d for d in self.devices if d.id not in sink_ids),
+                           self.devices[0]))
         self._select_tap(tap)
 
-        candidates = [d for d in self.devices if d.is_selectable]
+        candidates = [d for d in self.devices
+                      if d.is_selectable and not d.is_virtual_cable]
         used: set[str] = set()
         for i, menu in enumerate(self.sink_menus):
             cur = next((d for d in self.devices if d.id == self.cfg.sinks[i].device_id), None)

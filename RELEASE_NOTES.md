@@ -9,6 +9,7 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Virtual cable is the default tap** and is excluded from the speaker list
 - **In-app virtual cable** — install and uninstall VB-CABLE from the app
   (official download, vendor switches, UAC each time, fully reversible),
   so a spare output is no longer required
@@ -67,6 +68,7 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **虚拟声卡成为默认监听源**，并从音箱候选中移除（它本身不发声）
 - **内置虚拟声卡安装/卸载**：在程序里装 VB-CABLE（官网下载、厂商参数、每次 UAC 确认、
   完全可逆），从此不再需要空闲输出
 - **支持虚拟声卡**：回环线（VB-Cable 等）会被标记为 `[虚拟]` 并优先作为监听源；
