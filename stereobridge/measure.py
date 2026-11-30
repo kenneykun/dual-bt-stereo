@@ -10,15 +10,15 @@ import time
 
 import numpy as np
 
-from . import devices
+from . import devices, testaudio
 
 SR = 48000
 GAP_S = 1.0
 LEAD_S = 1.0
 AMPLITUDE = 0.35
-FREQ_A = 660.0
-FREQ_B = 2950.0
-BURST_MS = 130.0
+FREQ_A = 440.0          # A4 -- left channel marker
+FREQ_B = 1480.0         # F#6 -- right marker (3.36:1, no harmonic overlap)
+NOTE_S = 0.60           # note length
 DEMOD_MS = 10.0
 MAX_LAG_S = 0.60
 
@@ -57,10 +57,8 @@ def _open_mic(mic_id: str):
 
 
 def _burst(freq: float) -> np.ndarray:
-    n = int(SR * BURST_MS / 1000.0)
-    t = np.arange(n) / SR
-    ramp = np.hanning(n) ** 0.6          # gentle edges, still plenty of energy
-    return (AMPLITUDE * np.sin(2 * np.pi * freq * t) * ramp).astype(np.float32)
+    """A piano note rather than a bare sine -- calibration is heard repeatedly."""
+    return testaudio.piano_note(freq, NOTE_S, SR, AMPLITUDE)
 
 
 def _track(reps: int) -> np.ndarray:

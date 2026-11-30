@@ -168,6 +168,19 @@ to guess — a flat lane means that speaker was never heard:
 - both flat -> the mic is not pointing at the speakers, or they are silent;
 - both bursty but the markers offset -> that offset *is* the latency difference.
 
+### The calibration sound
+
+The latency step does not play a sine beep: it plays a **synthesised piano note** —
+A4 (440 Hz) on the left channel and F#6 (1480 Hz) on the right, with a fast attack,
+an exponential decay and five partials.
+
+The two pitches are chosen so their harmonics do not collide: 440 has partials at
+880 / 1320 / 1760, all far enough from 1480 that the app can still separate the two
+speakers by frequency -- while your ears hear two notes instead of two buzzers.
+
+> The metronome (*Single speaker* / *Both speakers*) keeps the short woodblock tick:
+> that test needs a crisp transient so a "double click" is audible.
+
 ### Microphone measurement (optional)
 
 With a microphone on the machine, the app can **measure** the difference

@@ -97,6 +97,31 @@ def _mix(left: np.ndarray, right: np.ndarray, at: int, mono: np.ndarray,
     right[at:at + take] += mono[:take] * pan * 2.0
 
 
+def piano_note(freq: float, dur: float = 0.6, sr: int = SR,
+               amp: float = 0.35) -> np.ndarray:
+    """Short synthesised piano note: fast attack, exponential decay, a few partials.
+
+    Used by the latency calibration.  It has to stay pleasant to listen to
+    ten times in a row, but it also has to keep its energy concentrated at
+    the fundamental -- the measurement tells the two speakers apart by
+    demodulating those two fundamentals.
+    """
+    n = max(64, int(sr * dur))
+    tt = np.arange(n) / sr
+    partials = ((1.0, 1.00), (2.0, 0.28), (3.0, 0.12), (4.0, 0.05), (5.0, 0.02))
+    x = np.zeros(n, dtype=np.float64)
+    for k, a in partials:
+        if freq * k >= sr * 0.45:
+            break
+        x += a * np.sin(2 * np.pi * freq * k * tt)
+    env = (1.0 - np.exp(-tt / 0.004)) * np.exp(-tt / (dur * 0.30))
+    x *= env
+    release = min(int(0.02 * sr), n)
+    x[-release:] *= np.linspace(1.0, 0.0, release)
+    peak = float(np.max(np.abs(x))) or 1.0
+    return (x / peak * amp).astype(np.float32)
+
+
 def click(sr: int = SR, ms: float = 45.0, amp: float = 0.5) -> np.ndarray:
     """Percussive tick for the metronome -- woodblock-ish, not a sine beep."""
     n = max(8, int(sr * ms / 1000.0))

@@ -9,6 +9,8 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Pleasant calibration sound** — synthesised piano notes (A4 / F#6) instead of
+  bare sine bursts, with the pitches chosen so the two speakers stay separable
 - **Mic calibration works with an independent microphone** — with a mic that is not
   attached to a speaker, the dual-tone measurement now returns a stable value
   (measured 155-176 ms between USB and Bluetooth, agreeing within 4 ms)
@@ -75,6 +77,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **校准音换成钢琴音**：A4 / F#6 两个音符合成，取代刺耳的正弦波；
+  频率特意挑过，两只音箱仍能按频段分开
 - **独立麦克风下校准可用**：用不属于音箱的麦克风时，双音测量能稳定给出结果
   （实测 USB 与蓝牙相差 155–176 ms，重复测量离散 ≤4 ms）
 - **虚拟声卡成为默认监听源**，并从音箱候选中移除（它本身不发声）
