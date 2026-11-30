@@ -351,11 +351,10 @@ class Bridge:
         for r in self.rings:
             r.clear()
         self._running = True
-        if self.cfg.tap_device_id and self.cfg.tap_volume_lock and self._orig_volume is None:
-            # The endpoint volume curve is per-device and anything but
-            # linear (measured: +7 dB at 100 %, -7 dB at 50 %), and some
-            # endpoints run level-dependent processing on top.  Pinning it
-            # to 100 % is the only way to get a repeatable capture level.
+        if (self.cfg.tap_device_id and self.cfg.tap_volume_lock
+                and self._orig_volume is None):
+            # opt-in only: pinning gives a repeatable capture level, but it
+            # also makes the system volume keys do nothing
             self._orig_volume = devices.get_volume(self.cfg.tap_device_id)
             devices.set_volume(self.cfg.tap_device_id, 1.0)
         self._calibrated = True

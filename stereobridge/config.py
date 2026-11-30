@@ -46,7 +46,7 @@ class BridgeConfig:
     tap_device_id: str = ""
     tap_device_name: str = ""
     tap_mute: bool = True
-    tap_volume_lock: bool = True
+    tap_volume_lock: bool = False   # volume is the user's now, not pinned
     tap_trim_db: float = 0.0      # measured loopback gain, compensated in software
     setup_complete: bool = False  # first-run wizard finished
     minimize_to_tray: bool = True

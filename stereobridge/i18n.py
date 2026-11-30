@@ -45,6 +45,8 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "跟随系统音量": "follows system",
+    "无法读取": "unavailable",
     "监听": "Monitor",
     "控制": "Controls",
     "采集频谱": "Input spectrum",

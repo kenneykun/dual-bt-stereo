@@ -1123,6 +1123,7 @@ class App(ctk.CTk):
         self._set_icon()
 
         self._build_header()
+        self._build_global_volume()
         self._build_pager()
         self._build_devices(self.page_control)
         self._build_presets(self.page_control)
@@ -1229,6 +1230,60 @@ class App(ctk.CTk):
             pass
 
     # -- pages -----------------------------------------------------------
+    # -- global volume ---------------------------------------------------
+    def _build_global_volume(self) -> None:
+        """One volume for the whole app, bound to the system volume of the tap.
+
+        It lives outside the pages because it applies to everything: the tap
+        endpoint is the device the keyboard volume keys move, so binding these
+        two together is what makes the keys work at all.
+        """
+        bar = ctk.CTkFrame(self, fg_color=CARD, corner_radius=14)
+        bar.pack(fill="x", padx=26, pady=(8, 2))
+        ctk.CTkLabel(bar, text=T("音量"), font=F(13), text_color=MUTED,
+                     width=44, anchor="w").pack(side="left", padx=(16, 4))
+        self.gvol = ctk.CTkSlider(
+            bar, from_=0, to=100, height=16, corner_radius=8,
+            button_color=ACCENT, button_hover_color=ACCENT_H,
+            progress_color=ACCENT, fg_color=CARD_HI,
+            command=self._on_volume)
+        self.gvol.pack(side="left", fill="x", expand=True, padx=(6, 10), pady=12)
+        self.gvol_label = ctk.CTkLabel(bar, text="—", font=F(13, "bold"),
+                                       text_color=TEXT, width=52, anchor="e")
+        self.gvol_label.pack(side="left", padx=(0, 8))
+        self.gvol_note = ctk.CTkLabel(bar, text=T("跟随系统音量"), font=F(10),
+                                      text_color=MUTED, width=86, anchor="w")
+        self.gvol_note.pack(side="left", padx=(0, 14))
+        self._vol_at = 0.0
+        self._vol_sync_at = 0.0
+
+    def _on_volume(self, value: float) -> None:
+        """Slider moved: write straight through to the endpoint volume."""
+        self.gvol_label.configure(text=f"{float(value):.0f}%")
+        tap = self.cfg.tap_device_id
+        if not tap:
+            return
+        try:
+            devices.set_volume(tap, max(0.0, min(1.0, float(value) / 100.0)))
+        except Exception:
+            pass
+
+    def _sync_volume_from_system(self) -> None:
+        """Follow the keyboard volume keys / the Windows slider."""
+        tap = self.cfg.tap_device_id
+        if not tap:
+            self.gvol_note.configure(text=T("先选监听源"), text_color=WARN)
+            return
+        vol = devices.get_volume(tap)
+        if vol is None:
+            self.gvol_note.configure(text=T("无法读取"), text_color=WARN)
+            return
+        self.gvol_note.configure(text=T("跟随系统音量"), text_color=MUTED)
+        percent = round(float(vol) * 100.0)
+        if abs(percent - float(self.gvol.get())) >= 2.0:
+            self.gvol.set(percent)
+        self.gvol_label.configure(text=f"{percent:.0f}%")
+
     def _build_pager(self) -> None:
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=26, pady=(2, 0))
@@ -1527,34 +1582,13 @@ class App(ctk.CTk):
             command=self.align_everything)
         self.align_btn.pack(side="right")
 
-        self.master_row = SliderRow(card, 1, T("总音量"), -40, 12,
-                                    self._master_value(),
-                                    lambda v: f"{v:+.1f} dB",
-                                    self._on_master, 0.5)
-        self.master_row.slider.grid_configure(pady=(2, 8))
-
         self.balance_note = ctk.CTkLabel(
             card, text=T("一次校准左右声道的时间差和响度差：会播两遍小星星，"
                          "然后自动补偿。只往安静的一侧看齐，不会突然变响。"),
             font=F(11), text_color=MUTED, anchor="w", justify="left",
             wraplength=620)
-        self.balance_note.grid(row=2, column=0, columnspan=3, sticky="w",
-                               padx=20, pady=(4, 14))
-
-    def _master_value(self) -> float:
-        return round((self.cfg.sinks[0].gain_db + self.cfg.sinks[1].gain_db) / 2.0, 1)
-
-    def _on_master(self, value: float) -> None:
-        """Move both channels together, keeping the balance between them."""
-        current = self._master_value()
-        shift = round(value, 2) - current
-        for sink in self.cfg.sinks:
-            sink.gain_db = round(max(-40.0, min(12.0, sink.gain_db + shift)), 2)
-        self.push()
-        try:
-            self.master_row.set(self._master_value())
-        except Exception:
-            pass
+        self.balance_note.grid(row=1, column=0, columnspan=3, sticky="w",
+                               padx=20, pady=(10, 14))
 
     def align_everything(self) -> None:
         """One button: measure the latency difference and the level difference."""
@@ -1630,7 +1664,6 @@ class App(ctk.CTk):
                     cfg.sinks[1].gain_db = round(max(-40.0, cfg.sinks[1].gain_db + delta_db), 2)
                 level_msg = f"，{T('响度修正 ')}{abs(delta_db):.1f}{T(' dB')}"
         self.push()
-        self.master_row.set(self._master_value())
 
         side = T("右声道慢 ") if delta >= 0 else T("左声道慢 ")
         self.balance_note.configure(
@@ -1646,11 +1679,8 @@ class App(ctk.CTk):
         return code or T("未知原因")
 
     def sync_volumes(self) -> None:
-        """One slider now represents both channels."""
-        try:
-            self.master_row.set(self._master_value())
-        except Exception:
-            pass
+        """The global volume bar is driven by the system volume, not here."""
+        pass
 
     # -- footer ----------------------------------------------------------
     def _build_footer(self) -> None:
@@ -2016,6 +2046,11 @@ class App(ctk.CTk):
                         parts.append(f"{side} {s['fill_ms']:.0f}ms / "
                                      f"{s['ratio_ppm']:+.0f}ppm")
                 self.lbl_state.configure(text="   ·   ".join(parts), text_color=MUTED)
+
+            now = time.time()
+            if now - self._vol_sync_at > 0.5:
+                self._vol_sync_at = now
+                self._sync_volume_from_system()
 
             if self.advanced is not None and self.advanced.winfo_exists():
                 self.advanced.refresh_status(st if running else None)
