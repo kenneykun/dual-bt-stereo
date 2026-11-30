@@ -97,6 +97,32 @@ If there is no spare output, two options:
 A virtual cable also has a practical edge: it cannot be unplugged and does not
 vanish when the monitor sleeps (HDMI endpoints do).
 
+### Installing / removing the cable from inside the app
+
+![Virtual cable](虚拟声卡.png)
+
+**Virtual cable** in the Advanced header opens this panel, so there is no need
+to hunt for the download page:
+
+- **Install** downloads the official package from vb-audio.com (~1 MB) and runs
+  it with VB-CABLE's own `-i -h` switch, elevated; one UAC prompt, a few seconds;
+- **Uninstall** uses `-u -h`; one more confirmation, nothing left behind;
+- once installed it appears as `CABLE Input`, tagged `[Virtual]`, and is
+  preferred as the tap device.
+
+Three commitments:
+
+1. the driver is **never bundled or redistributed** -- free for personal use,
+   but redistribution needs a VB-Audio licence, so the package is always
+   fetched from the vendor at run time;
+2. **every step is confirmed**, and the dialog says exactly what is downloaded
+   and that UAC will appear;
+3. **fully reversible** -- uninstalling is the button in the same panel.
+
+Compared with a physical endpoint, the cable cannot be unplugged and does not
+disappear when the monitor sleeps (HDMI endpoints do, which is the most common
+way a long-running setup breaks).
+
 ### Latency calibration: manual first
 
 ![Latency calibration](wizard-en.png)

@@ -7,6 +7,9 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   sound card to install
 - **Any output endpoint as a channel** — Bluetooth speakers, USB speakers, the 3.5 mm jack,
   HDMI, a USB sound card; up to 8 outputs, freely mixed
+- **In-app virtual cable** — install and uninstall VB-CABLE from the app
+  (official download, vendor switches, UAC each time, fully reversible),
+  so a spare output is no longer required
 - **Virtual cable support** — a loopback cable (VB-Cable etc.) is now tagged
   `[Virtual]` and preferred as the tap device; the wizard explains what to do
   when no spare output exists
@@ -60,6 +63,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
 - **WASAPI loopback 抓音**：从被静音的本地端点采集，不需要装虚拟声卡
 - **任何输出端点都能当一路**：蓝牙音箱、USB 音箱、3.5mm 接口、HDMI、USB 声卡，
   最多 8 路、可自由混合
+- **内置虚拟声卡安装/卸载**：在程序里装 VB-CABLE（官网下载、厂商参数、每次 UAC 确认、
+  完全可逆），从此不再需要空闲输出
 - **支持虚拟声卡**：回环线（VB-Cable 等）会被标记为 `[虚拟]` 并优先作为监听源；
   没有空闲输出时向导会说明怎么办
 - **修复**：校准页没声音——开始测量时先把两路静音了，再往静音的输出里播放

@@ -268,6 +268,11 @@ class Wizard(ctk.CTkToplevel):
                                  "（如 VB-Cable）最省事：它会以「CABLE Input」"
                                  "出现在上面的列表里，选它即可，也不会占用真实接口。"),
                        11, WARN, "normal", (0, 8))
+            ctk.CTkButton(parent, text=T("安装虚拟声卡…"), width=150, height=32,
+                          corner_radius=10, font=F(12), fg_color=ACCENT,
+                          hover_color=ACCENT_H,
+                          command=self._install_cable_here
+                          ).pack(anchor="w", padx=24, pady=(0, 10))
         current = next((d.label for d in devs if d.id == cfg.tap_device_id),
                        preferred.label if preferred else "")
 
@@ -285,6 +290,23 @@ class Wizard(ctk.CTkToplevel):
         self._text(parent, T("选好之后，主界面右上角有个「设为默认输出」按钮，"
                              "点一下才会把系统默认设备切过来。"), 11, MUTED,
                    "normal", (14, 0))
+
+    def _install_cable_here(self) -> None:
+        """Install from the wizard, then rebuild this step with it selected."""
+        def done(ok: bool, msg: str) -> None:
+            try:
+                self.app.refresh_devices()
+                if ok:
+                    cable = next((d for d in self.app.devices
+                                  if d.is_virtual_cable), None)
+                    if cable is not None:
+                        self.app.cfg.tap_device_id = cable.id
+                        self.app.cfg.tap_device_name = cable.name
+                self.goto(1)
+            except Exception:
+                pass
+
+        self.app.install_cable(done)
 
     def _s_sinks(self, parent) -> None:
         cfg = self.app.cfg

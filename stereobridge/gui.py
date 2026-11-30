@@ -23,6 +23,7 @@ from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE
                     MUTED, OK, TEXT, WARN, center)
 from .tray import Tray
 from . import i18n
+from . import virtual_cable
 from .i18n import T
 
 
@@ -76,6 +77,10 @@ class AdvancedWindow(ctk.CTkToplevel):
         ctk.CTkButton(head, text=T("重新引导"), width=96, height=32, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._run_wizard).pack(side="right", padx=(0, 8))
+        ctk.CTkButton(head, text=T("虚拟声卡"), width=96, height=32,
+                      corner_radius=10, font=F(13), fg_color=CARD_HI,
+                      hover_color=LINE, text_color=TEXT,
+                      command=self.app.open_cable).pack(side="right", padx=(0, 8))
         ctk.CTkButton(head, text=T("恢复默认"), width=96, height=32, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._reset).pack(side="right")
@@ -260,6 +265,7 @@ class AdvancedWindow(ctk.CTkToplevel):
             self.app.pending_note = ""
         self._refresh_profiles()
 
+
     def _language_changed(self, label: str) -> None:
         setting = {"中文": "zh", "English": "en"}.get(label, "auto")
         self.app.cfg.language = setting
@@ -272,6 +278,53 @@ class AdvancedWindow(ctk.CTkToplevel):
         # window keeps its language until the next launch
         self.app.pending_note = T("语言已切换，主界面重启后生效")
         self.after(150, self.app._refresh_advanced)
+
+    def _refresh_cable(self) -> None:
+        info = virtual_cable.status()
+        try:
+            if info["installed"]:
+                self.cable_status.configure(
+                    text=f"{T('已安装')} · {info['device']}", text_color=OK)
+                self.btn_cable_install.configure(state="disabled")
+                self.btn_cable_remove.configure(state="normal")
+            else:
+                self.cable_status.configure(
+                    text=T("未安装"), text_color=MUTED)
+                self.btn_cable_install.configure(state="normal")
+                self.btn_cable_remove.configure(state="disabled")
+        except Exception:
+            pass
+
+    def _install_cable(self) -> None:
+        self.btn_cable_install.configure(state="disabled")
+        self.cable_status.configure(text=T("正在下载并安装…（请在 UAC 窗口确认）"),
+                                    text_color=WARN)
+
+        def done(ok: bool, msg: str) -> None:
+            self._refresh_cable()
+            if ok:
+                self.cable_note.configure(
+                    text=T("已安装。向导里选它作为监听源即可。"), text_color=OK)
+            else:
+                self.cable_note.configure(
+                    text=f"{T('安装未完成：')}{msg}", text_color=DANGER)
+
+        self.app.install_cable(done)
+
+    def _remove_cable(self) -> None:
+        self.btn_cable_remove.configure(state="disabled")
+        self.cable_status.configure(text=T("正在卸载…（请在 UAC 窗口确认）"),
+                                    text_color=WARN)
+
+        def done(ok: bool, msg: str) -> None:
+            self._refresh_cable()
+            if ok:
+                self.cable_note.configure(text=T("已卸载。"), text_color=OK)
+            else:
+                self.cable_note.configure(
+                    text=f"{T('卸载未完成：')}{msg}", text_color=DANGER)
+
+        self.app.remove_cable(done)
 
     def _refresh_profiles(self) -> None:
         names = config.list_profiles()
@@ -928,6 +981,104 @@ class BluetoothWindow(ctk.CTkToplevel):
                      wraplength=640).pack(anchor="w", padx=10, pady=2)
 
 
+class VirtualCableWindow(ctk.CTkToplevel):
+    """Install / remove the VB-CABLE driver, with the licence caveat spelled out."""
+
+    def __init__(self, app: "App"):
+        super().__init__(app)
+        self.app = app
+        self.title(T("虚拟声卡"))
+        self.configure(fg_color=BG)
+        center(self, 620, 460)
+        self.transient(app)
+        self.after(120, self.lift)
+
+        ctk.CTkLabel(self, text=T("虚拟声卡"), font=F(20, "bold"),
+                     text_color=TEXT).pack(anchor="w", padx=24, pady=(20, 4))
+        ctk.CTkLabel(self, text=T("装一次虚拟声卡，就再也不需要占用一个真实输出当监听源；"
+                                  "它不会被拔掉，也不会因为显示器休眠而消失。"),
+                     font=F(12), text_color=MUTED, wraplength=560,
+                     justify="left").pack(anchor="w", padx=24, pady=(0, 14))
+
+        self.status = ctk.CTkLabel(self, text="", font=F(15, "bold"),
+                                   text_color=TEXT)
+        self.status.pack(anchor="w", padx=24, pady=(0, 10))
+
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=24)
+        self.btn_install = ctk.CTkButton(
+            bar, text=T("安装虚拟声卡"), width=130, height=36, corner_radius=10,
+            font=F(13), fg_color=ACCENT, hover_color=ACCENT_H,
+            command=self._install)
+        self.btn_install.pack(side="left")
+        self.btn_remove = ctk.CTkButton(
+            bar, text=T("卸载"), width=90, height=36, corner_radius=10,
+            font=F(13), fg_color="#3a2226", hover_color="#4d2b31",
+            text_color="#e8a0a8", command=self._remove)
+        self.btn_remove.pack(side="left", padx=8)
+
+        self.note = ctk.CTkLabel(
+            self, text=T("安装包从 vb-audio.com 官方下载（约 1 MB），"
+                         "使用 VB-CABLE 自带的 -i/-u 参数以管理员权限执行，"
+                         "过程中会弹 UAC。个人使用免费；本程序不打包、不分发该驱动。"),
+            font=F(11), text_color=MUTED, wraplength=560, justify="left")
+        self.note.pack(anchor="w", padx=24, pady=(14, 6))
+        self.progress = ctk.CTkLabel(self, text="", font=F(12), text_color=MUTED,
+                                     wraplength=560, justify="left")
+        self.progress.pack(anchor="w", padx=24, pady=(0, 10))
+
+        self._refresh()
+        self._poll()
+
+    def _refresh(self) -> None:
+        info = virtual_cable.status()
+        self.installed = info["installed"]
+        if self.installed:
+            self.status.configure(text=f"{T('已安装')} · {info['device']}",
+                                  text_color=OK)
+            self.btn_install.configure(state="disabled")
+            self.btn_remove.configure(state="normal")
+        else:
+            self.status.configure(text=T("未安装"), text_color=MUTED)
+            self.btn_install.configure(state="normal")
+            self.btn_remove.configure(state="disabled")
+
+    def _install(self) -> None:
+        self._busy = True
+        self.btn_install.configure(state="disabled")
+        self.progress.configure(text=T("正在下载并安装…（请在 UAC 窗口确认）"),
+                                text_color=WARN)
+        self.app.install_cable(lambda ok, msg: setattr(self, "_result", (ok, msg)))
+
+    def _remove(self) -> None:
+        self._busy = True
+        self.btn_remove.configure(state="disabled")
+        self.progress.configure(text=T("正在卸载…（请在 UAC 窗口确认）"),
+                                text_color=WARN)
+        self.app.remove_cable(lambda ok, msg: setattr(self, "_result", (ok, msg)))
+
+    _result = None
+
+    def _poll(self) -> None:
+        try:
+            if self._result is not None:
+                ok, msg = self._result
+                self._result = None
+                self._busy = False
+                self._refresh()
+                if ok:
+                    self.progress.configure(
+                        text=T("完成。回到向导里选它作为监听源即可。"), text_color=OK)
+                elif msg == "cancelled":
+                    self.progress.configure(text=T("已取消。"), text_color=WARN)
+                else:
+                    self.progress.configure(
+                        text=f"{T('未完成：')}{msg}", text_color=DANGER)
+            self.after(250, self._poll)
+        except Exception:
+            pass
+
+
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
@@ -1444,6 +1595,66 @@ class App(ctk.CTk):
             self.push()
         except Exception:
             pass
+
+    # -- 虚拟声卡管理 ----------------------------------------------------
+    def install_cable(self, done=None) -> None:
+        """Download + install VB-CABLE after an explicit confirmation."""
+        from tkinter import messagebox
+
+        if virtual_cable.installed():
+            if done:
+                done(True, "already")
+            return
+        if not messagebox.askyesno(
+                T("安装虚拟声卡"),
+                T("将从 vb-audio.com 下载 VB-CABLE（约 1 MB 的第三方驱动，个人使用免费），"
+                  "并以管理员权限运行它的安装程序。\n\n"
+                  "过程中会弹出 Windows 的 UAC 授权窗口——这是安装驱动必需的。\n"
+                  "安装完成后可以随时在本程序里卸载。\n\n确定继续吗？")):
+            if done:
+                done(False, "cancelled")
+            return
+
+        def work() -> None:
+            ok, msg = virtual_cable.install()
+            try:
+                self.after(0, lambda: (self.refresh_devices(),
+                                       done and done(ok, msg)))
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def remove_cable(self, done=None) -> None:
+        from tkinter import messagebox
+
+        if not virtual_cable.installed():
+            if done:
+                done(True, "absent")
+            return
+        if not messagebox.askyesno(
+                T("卸载虚拟声卡"),
+                T("将运行 VB-CABLE 自带的卸载程序（同样会弹 UAC）。\n\n"
+                  "如果你正在用它当监听源，卸载后需要重新选一个监听源。\n\n确定继续吗？")):
+            if done:
+                done(False, "cancelled")
+            return
+
+        def work() -> None:
+            ok, msg = virtual_cable.uninstall()
+            try:
+                self.after(0, lambda: (self.refresh_devices(),
+                                       done and done(ok, msg)))
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def open_cable(self) -> None:
+        if getattr(self, "cable_win", None) is not None and self.cable_win.winfo_exists():
+            self.cable_win.lift()
+            return
+        self.cable_win = VirtualCableWindow(self)
 
     def open_bt(self) -> None:
         if self.bt_win is not None and self.bt_win.winfo_exists():
