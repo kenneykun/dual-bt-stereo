@@ -67,7 +67,8 @@ class BridgeConfig:
     auto_level: bool = False
     source_angle: float = 0.0     # virtual source azimuth (spatial mode)
     orbit: bool = False           # let the source rotate
-    visual_delay_ms: float = 0.0  # lane delay, so the dot matches what you hear
+    visual_delay_ms: float = 0.0
+    language: str = "auto"   # auto | zh | en  # lane delay, so the dot matches what you hear
     sinks: list[SinkConfig] = field(
         default_factory=lambda: [
             SinkConfig(source="left", role="left", x=0.8, y=0.6),

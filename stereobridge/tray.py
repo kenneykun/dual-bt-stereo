@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 import pystray
+from .i18n import T
 from pystray import Menu, MenuItem
 
 
@@ -34,16 +35,16 @@ class Tray:
             image = Image.new("RGBA", (64, 64), (61, 125, 250, 255))
 
         menu = Menu(
-            MenuItem("显示主界面", self._show, default=True),
+            MenuItem(T("显示主界面"), self._show, default=True),
             MenuItem(self._engine_label, self._toggle),
             Menu.SEPARATOR,
-            MenuItem("声场布局", self._layout),
-            MenuItem("高级设置", self._advanced),
+            MenuItem(T("声场布局"), self._layout),
+            MenuItem(T("高级设置"), self._advanced),
             Menu.SEPARATOR,
-            MenuItem("退出", self._quit),
+            MenuItem(T("退出"), self._quit),
         )
         try:
-            self._icon = pystray.Icon("dual_bt_stereo", image, "双蓝牙立体声", menu)
+            self._icon = pystray.Icon("dual_bt_stereo", image, T("双蓝牙立体声"), menu)
             self._thread = threading.Thread(target=self._run, name="tray", daemon=True)
             self._thread.start()
             return True
@@ -84,7 +85,7 @@ class Tray:
     # -- menu ------------------------------------------------------------
     def _engine_label(self, item) -> str:
         running = getattr(self.app.bridge, "running", False)
-        return "停止音频桥" if running else "启动音频桥"
+        return T("停止音频桥") if running else T("启动音频桥")
 
     def _in_tk(self, fn) -> None:
         try:

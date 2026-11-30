@@ -11,6 +11,7 @@ from . import config, devices, latency, testaudio
 from .dsp import db_to_gain, soft_clip
 from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
                     MUTED, OK, TEXT, WARN, center)
+from .i18n import T
 
 BEATS = 6
 INTERVAL = 1.0          # 60 BPM -- must stay above 2x the round-trip delay
@@ -43,7 +44,7 @@ class Wizard(ctk.CTkToplevel):
     def __init__(self, app):
         super().__init__(app)
         self.app = app
-        self.title("初次设置")
+        self.title(T("初次设置"))
         self.configure(fg_color=BG)
         center(self, 760, 640)
         self.transient(app)
@@ -79,12 +80,12 @@ class Wizard(ctk.CTkToplevel):
         foot.pack(fill="x", padx=28, pady=(0, 20))
         ctk.CTkLabel(foot, textvariable=self._err, font=F(12),
                      text_color=DANGER).pack(side="left")
-        self.btn_next = ctk.CTkButton(foot, text="下一步", width=128, height=38,
+        self.btn_next = ctk.CTkButton(foot, text=T("下一步"), width=128, height=38,
                                       corner_radius=10, font=F(14, "bold"),
                                       fg_color=ACCENT, hover_color=ACCENT_H,
                                       command=self.next)
         self.btn_next.pack(side="right")
-        self.btn_back = ctk.CTkButton(foot, text="上一步", width=100, height=38,
+        self.btn_back = ctk.CTkButton(foot, text=T("上一步"), width=100, height=38,
                                       corner_radius=10, font=F(13),
                                       fg_color=CARD_HI, hover_color=LINE,
                                       text_color=TEXT, command=self.back)
@@ -105,13 +106,13 @@ class Wizard(ctk.CTkToplevel):
             w.destroy()
         self._sliders = []
         self._err.set("")
-        title, sub = self.STEPS[self.step]
+        title, sub = (T(x) for x in self.STEPS[self.step])
         self.lbl_title.configure(text=title)
         self.lbl_sub.configure(text=sub)
         self.bar.set((self.step + 1) / len(self.STEPS))
         self.btn_back.configure(state="normal" if self.step > 0 else "disabled")
         last = self.step == len(self.STEPS) - 1
-        self.btn_next.configure(text="完成并启动" if last else "下一步")
+        self.btn_next.configure(text=T("完成并启动") if last else T("下一步"))
         [self._s_welcome, self._s_tap, self._s_sinks,
          self._s_calibrate, self._s_latency, self._s_done][self.step](self.body)
 
@@ -131,13 +132,13 @@ class Wizard(ctk.CTkToplevel):
     def _validate(self) -> str:
         cfg = self.app.cfg
         if self.step == 1 and not cfg.tap_device_id:
-            return "请先选择一个监听源"
+            return T("请先选择一个监听源")
         if self.step == 2:
             a, b = cfg.sinks[0], cfg.sinks[1]
             if not a.device_id or not b.device_id:
-                return "左右声道都要选设备"
+                return T("左右声道都要选设备")
             if a.device_id == b.device_id:
-                return "左右声道不能是同一个设备"
+                return T("左右声道不能是同一个设备")
         return ""
 
     def _skip(self) -> None:
@@ -203,7 +204,7 @@ class Wizard(ctk.CTkToplevel):
     def _play_music(self, idx: int, seconds: float = 4.8) -> None:
         dev_id = self.app.cfg.sinks[idx].device_id
         if not dev_id:
-            self._err.set("这只音箱还没选设备")
+            self._err.set(T("这只音箱还没选设备"))
             return
         clip = self._scaled_clip(idx, seconds)
         threading.Thread(target=_clip_worker, args=(dev_id, clip),
@@ -232,27 +233,27 @@ class Wizard(ctk.CTkToplevel):
     # -- steps -----------------------------------------------------------
     def _s_welcome(self, parent) -> None:
         bt = [d for d in self.app.devices if d.is_stereo_bt]
-        self._text(parent, "这个程序把两只蓝牙音箱拆成真正的左右声道："
-                           "左声道只给 A，右声道只给 B。", 14, TEXT, "bold",
+        self._text(parent, T("这个程序把两只蓝牙音箱拆成真正的左右声道："
+                             "左声道只给 A，右声道只给 B。"), 14, TEXT, "bold",
                    (22, 6))
-        self._text(parent, "开始之前请确认：", 13, TEXT, "bold", (10, 4))
-        for line in ("两只音箱都已经和这台电脑配对过（Windows 设置 → 蓝牙）",
-                     "它们现在没有在播放别的音频",
-                     "电脑上有一个本地输出可以当「监听源」（板载声卡或显示器 HDMI）"):
+        self._text(parent, T("开始之前请确认："), 13, TEXT, "bold", (10, 4))
+        for line in (T("两只音箱都已经和这台电脑配对过（Windows 设置 → 蓝牙）"),
+                     T("它们现在没有在播放别的音频"),
+                     T("电脑上有一个本地输出可以当「监听源」（板载声卡或显示器 HDMI）")):
             self._text(parent, f"·  {line}", 13, MUTED, "normal", (3, 0))
-        found = f"已检测到 {len(bt)} 只蓝牙立体声设备" if bt else "还没检测到蓝牙音箱"
+        found = f"{T('已检测到 ')}{len(bt)}{T(' 只蓝牙立体声设备')}" if bt else T("还没检测到蓝牙音箱")
         self._text(parent, found, 13, OK if len(bt) >= 2 else DANGER, "bold",
                    (18, 0))
-        self._text(parent, "随时可以按窗口右上角关闭，之后从「高级设置 → 重新引导」再打开。",
+        self._text(parent, T("随时可以按窗口右上角关闭，之后从「高级设置 → 重新引导」再打开。"),
                    11, MUTED, "normal", (10, 0))
 
     def _s_tap(self, parent) -> None:
         cfg = self.app.cfg
-        self._text(parent, "程序不能直接抓蓝牙设备的声音，只能抓某个输出设备的混音。"
-                           "所以需要一个「监听源」：所有应用的声音先流进它，程序从那里取。",
+        self._text(parent, T("程序不能直接抓蓝牙设备的声音，只能抓某个输出设备的混音。"
+                             "所以需要一个「监听源」：所有应用的声音先流进它，程序从那里取。"),
                    13, TEXT, "normal", (22, 8))
-        self._text(parent, "建议选板载声卡或显示器 HDMI。程序运行时会把它静音，"
-                           "所以不会真的从那里发出声音。", 12, MUTED, "normal",
+        self._text(parent, T("建议选板载声卡或显示器 HDMI。程序运行时会把它静音，"
+                             "所以不会真的从那里发出声音。"), 12, MUTED, "normal",
                    (0, 12))
         labels = [d.label for d in self.app.devices]
         devs = self.app.devices
@@ -267,22 +268,22 @@ class Wizard(ctk.CTkToplevel):
                 cfg.tap_device_name = dev.name
                 self._err.set("")
 
-        self._option_row(parent, "监听源", labels, current, changed)
+        self._option_row(parent, T("监听源"), labels, current, changed)
         if preferred and not cfg.tap_device_id:
             cfg.tap_device_id = preferred.id
             cfg.tap_device_name = preferred.name
-        self._text(parent, "选好之后，主界面右上角有个「设为默认输出」按钮，"
-                           "点一下才会把系统默认设备切过来。", 11, MUTED,
+        self._text(parent, T("选好之后，主界面右上角有个「设为默认输出」按钮，"
+                             "点一下才会把系统默认设备切过来。"), 11, MUTED,
                    "normal", (14, 0))
 
     def _s_sinks(self, parent) -> None:
         cfg = self.app.cfg
         bt = [d for d in self.app.devices if d.is_stereo_bt]
         labels = [d.label for d in self.app.devices]
-        self._text(parent, "选两只音箱。左右可以随时互换，不影响其它设置。",
+        self._text(parent, T("选两只音箱。左右可以随时互换，不影响其它设置。"),
                    13, TEXT, "normal", (22, 10))
 
-        for i, name in ((0, "左声道 A"), (1, "右声道 B")):
+        for i, name in ((0, T("左声道 A")), (1, T("右声道 B"))):
             current = cfg.sinks[i].device_name
             current_label = next((d.label for d in self.app.devices
                                   if d.id == cfg.sinks[i].device_id), "")
@@ -302,37 +303,37 @@ class Wizard(ctk.CTkToplevel):
                 cfg.sinks[i].device_name = bt[i].name
             _ = current
 
-        ctk.CTkButton(parent, text="左右互换", width=110, height=32,
+        ctk.CTkButton(parent, text=T("左右互换"), width=110, height=32,
                       corner_radius=10, font=F(12), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
                       command=self._swap).pack(anchor="w", padx=24, pady=(14, 0))
-        self._text(parent, "选 Bluetooth 的「Stereo」端点，别选 Hands-Free —— 那是免提单声道。",
+        self._text(parent, T("选 Bluetooth 的「Stereo」端点，别选 Hands-Free —— 那是免提单声道。"),
                    11, MUTED, "normal", (12, 0))
 
     def _s_calibrate(self, parent) -> None:
         cfg = self.app.cfg
-        self._text(parent, "点一下，对应那只音箱会放一段音乐。听声音是从哪只音箱出来的。",
+        self._text(parent, T("点一下，对应那只音箱会放一段音乐。听声音是从哪只音箱出来的。"),
                    13, TEXT, "normal", (22, 10))
 
         btns = ctk.CTkFrame(parent, fg_color="transparent")
         btns.pack(anchor="w", padx=24, pady=(0, 6))
-        ctk.CTkButton(btns, text="▶  试听 左 A", width=130, height=34,
+        ctk.CTkButton(btns, text=T("▶  试听 左 A"), width=130, height=34,
                       corner_radius=10, font=F(13), fg_color=ACCENT,
                       hover_color=ACCENT_H,
                       command=lambda: self._play_music(0)).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="▶  试听 右 B", width=130, height=34,
+        ctk.CTkButton(btns, text=T("▶  试听 右 B"), width=130, height=34,
                       corner_radius=10, font=F(13), fg_color=ACCENT,
                       hover_color=ACCENT_H,
                       command=lambda: self._play_music(1)).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="交替试听", width=100, height=34,
+        ctk.CTkButton(btns, text=T("交替试听"), width=100, height=34,
                       corner_radius=10, font=F(13), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
                       command=self._alternate).pack(side="left")
 
-        self._text(parent, "把两只音箱的响度调平（交替播放更容易听出差别）。"
-                           "这里调的就是主界面上那两路音量，会保存下来：",
+        self._text(parent, T("把两只音箱的响度调平（交替播放更容易听出差别）。"
+                           "这里调的就是主界面上那两路音量，会保存下来："),
                    12, MUTED, "normal", (18, 4))
-        for i, label in enumerate(("左 A 音量", "右 B 音量")):
+        for i, label in enumerate((T("左 A 音量"), T("右 B 音量"))):
             row = ctk.CTkFrame(parent, fg_color="transparent")
             row.pack(fill="x", padx=24, pady=2)
             ctk.CTkLabel(row, text=label, font=F(12), text_color=MUTED,
@@ -352,7 +353,7 @@ class Wizard(ctk.CTkToplevel):
                           fg_color=CARD_HI).pack(side="left", fill="x", expand=True,
                                                  padx=10)
 
-        ctk.CTkButton(parent, text="声音反了？左右互换", width=180, height=32,
+        ctk.CTkButton(parent, text=T("声音反了？左右互换"), width=180, height=32,
                       corner_radius=10, font=F(12), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
                       command=self._swap).pack(anchor="w", padx=24, pady=(14, 0))
@@ -381,8 +382,8 @@ class Wizard(ctk.CTkToplevel):
 
     def _align_text(self, v: float) -> str:
         if abs(v) < 0.5:
-            return "已对齐"
-        return f"B 晚 {v:.0f} ms" if v > 0 else f"A 晚 {-v:.0f} ms"
+            return T("已对齐")
+        return f"{T('B 晚 ')}{v:.0f} ms" if v > 0 else f"{T('A 晚 ')}{-v:.0f} ms"
 
     def _s_latency(self, parent) -> None:
         self._taps = []
@@ -398,18 +399,18 @@ class Wizard(ctk.CTkToplevel):
         self._flash_k = -99
         self._tap_count = 0
 
-        self._text(parent, "先听，再调。拍点滑到竖线的那一刻，应该正好听到「嗒」。"
-                           "对不上就拖「画面延迟」，直到眼睛和耳朵一致。",
+        self._text(parent, T("先听，再调。拍点滑到竖线的那一刻，应该正好听到「嗒」。"
+                           "对不上就拖「画面延迟」，直到眼睛和耳朵一致。"),
                    13, TEXT, "normal", (20, 3))
-        self._text(parent, "两只音箱同时响时，没对齐会听到「嗒嗒」两声。"
-                           "拖「左右对齐」直到合成一声——不需要敲击。",
+        self._text(parent, T("两只音箱同时响时，没对齐会听到「嗒嗒」两声。"
+                           "拖「左右对齐」直到合成一声——不需要敲击。"),
                    11, MUTED, "normal", (0, 8))
 
         self._lane = tk.Canvas(parent, width=640, height=84, bg=CARD,
                                highlightthickness=0)
         self._lane.pack(padx=24, pady=(0, 4))
 
-        self._lat_status = ctk.CTkLabel(parent, text="点「单箱节拍」开始",
+        self._lat_status = ctk.CTkLabel(parent, text=T("点「单箱节拍」开始"),
                                         font=F(12, "bold"), text_color=MUTED,
                                         justify="left", anchor="w")
         self._lat_status.pack(anchor="w", padx=24, pady=(0, 4))
@@ -417,17 +418,17 @@ class Wizard(ctk.CTkToplevel):
         btns = ctk.CTkFrame(parent, fg_color="transparent")
         btns.pack(fill="x", padx=24, pady=(0, 6))
         self.btn_single = ctk.CTkButton(
-            btns, text="▶ 单箱节拍", width=116, height=34, corner_radius=10,
+            btns, text=T("▶ 单箱节拍"), width=116, height=34, corner_radius=10,
             font=F(13), fg_color=ACCENT, hover_color=ACCENT_H,
             command=lambda: self._toggle_loop("single"))
         self.btn_single.pack(side="left")
         self.btn_dual = ctk.CTkButton(
-            btns, text="▶ 双箱同步", width=116, height=34, corner_radius=10,
+            btns, text=T("▶ 双箱同步"), width=116, height=34, corner_radius=10,
             font=F(13), fg_color=ACCENT, hover_color=ACCENT_H,
             command=lambda: self._toggle_loop("dual"))
         self.btn_dual.pack(side="left", padx=8)
         self.btn_auto = ctk.CTkButton(
-            btns, text="自动估算", width=96, height=34, corner_radius=10,
+            btns, text=T("自动估算"), width=96, height=34, corner_radius=10,
             font=F(12), fg_color=CARD_HI, hover_color=LINE, text_color=TEXT,
             command=self._lat_go)
         self.btn_auto.pack(side="left")
@@ -435,7 +436,7 @@ class Wizard(ctk.CTkToplevel):
         # 画面延迟
         r1 = ctk.CTkFrame(parent, fg_color="transparent")
         r1.pack(fill="x", padx=24, pady=(4, 0))
-        ctk.CTkLabel(r1, text="画面延迟", font=F(12), text_color=MUTED,
+        ctk.CTkLabel(r1, text=T("画面延迟"), font=F(12), text_color=MUTED,
                      width=64, anchor="w").pack(side="left")
         self.vis_lbl = ctk.CTkLabel(r1, text="", font=F(12, "bold"),
                                     text_color=TEXT, width=88, anchor="e")
@@ -451,7 +452,7 @@ class Wizard(ctk.CTkToplevel):
         # 左右对齐
         r2 = ctk.CTkFrame(parent, fg_color="transparent")
         r2.pack(fill="x", padx=24, pady=(4, 0))
-        ctk.CTkLabel(r2, text="左右对齐", font=F(12), text_color=MUTED,
+        ctk.CTkLabel(r2, text=T("左右对齐"), font=F(12), text_color=MUTED,
                      width=64, anchor="w").pack(side="left")
         self.al_lbl = ctk.CTkLabel(r2, text="", font=F(12, "bold"),
                                    text_color=TEXT, width=88, anchor="e")
@@ -502,10 +503,10 @@ class Wizard(ctk.CTkToplevel):
         self._stop_loop(mute=False)
         cfg = self.app.cfg
         if not cfg.tap_device_id:
-            self._err.set("先选监听源")
+            self._err.set(T("先选监听源"))
             return
         if not (self.app.bridge and self.app.bridge.running):
-            self._lat_status.configure(text="正在启动音频桥…", text_color=MUTED)
+            self._lat_status.configure(text=T("正在启动音频桥…"), text_color=MUTED)
             self.app.start()
         # single: 只留 A；dual: 两只都响
         for i, s in enumerate(cfg.sinks):
@@ -519,8 +520,8 @@ class Wizard(ctk.CTkToplevel):
         self.btn_single.configure(fg_color=ACCENT_H if mode == "single" else CARD_HI)
         self.btn_dual.configure(fg_color=ACCENT_H if mode == "dual" else CARD_HI)
         self._lat_status.configure(
-            text="单箱节拍：现在调「画面延迟」" if mode == "single"
-            else "双箱同步：现在调「左右对齐」", text_color=WARN)
+            text=T("单箱节拍：现在调「画面延迟」") if mode == "single"
+            else T("双箱同步：现在调「左右对齐」"), text_color=WARN)
 
     def _unmute_all(self) -> None:
         try:
@@ -548,7 +549,7 @@ class Wizard(ctk.CTkToplevel):
             self.btn_single.configure(fg_color=ACCENT)
             self.btn_dual.configure(fg_color=ACCENT)
             if getattr(self, "_lat_status", None) is not None:
-                self._lat_status.configure(text="已停止", text_color=MUTED)
+                self._lat_status.configure(text=T("已停止"), text_color=MUTED)
         except Exception:
             pass
 
@@ -595,7 +596,7 @@ class Wizard(ctk.CTkToplevel):
         t0 = self._t0
         if t0 is None:
             c.create_text(w // 2, ty - 20, fill=MUTED, font=(FAMILY, 11),
-                          text="点「单箱节拍」或「双箱同步」开始")
+                          text=T("点「单箱节拍」或「双箱同步」开始"))
             return
 
         # 拍点的视觉时刻 = 音频调度时刻 + 画面延迟（补偿音频链路延迟）
@@ -621,7 +622,7 @@ class Wizard(ctk.CTkToplevel):
 
         if self._loop_mode == "dual":
             c.create_text(24, 18, anchor="w", fill=MUTED, font=(FAMILY, 10),
-                          text="双箱同步中")
+                          text=T("双箱同步中"))
 
     # -- 自动估算（可选，给个起点） ---------------------------------------
     def _lat_tap(self, event=None) -> None:
@@ -635,7 +636,7 @@ class Wizard(ctk.CTkToplevel):
             return
         cfg = self.app.cfg
         if not cfg.tap_device_id or not cfg.sinks[0].device_id or not cfg.sinks[1].device_id:
-            self._err.set("先选好监听源和两只音箱")
+            self._err.set(T("先选好监听源和两只音箱"))
             return
         self._err.set("")
         self._stop_loop()
@@ -660,8 +661,8 @@ class Wizard(ctk.CTkToplevel):
         self._t0 = None
         self._track_done = False
         self._tap_count = 0
-        side = "左 A" if idx == 0 else "右 B"
-        self._lat_status.configure(text=f"{side} 正在打拍子 —— 跟着敲空格",
+        side = T("左 A") if idx == 0 else T("右 B")
+        self._lat_status.configure(text=f"{side}{T(' 正在打拍子 —— 跟着敲空格')}",
                                    text_color=WARN)
 
         tap_id = cfg.tap_device_id
@@ -691,7 +692,7 @@ class Wizard(ctk.CTkToplevel):
             return
         self._lat_results[self._lat_active] = res
         if self._lat_active == 0:
-            self._lat_status.configure(text="左声道完成，稍等换右声道…",
+            self._lat_status.configure(text=T("左声道完成，稍等换右声道…"),
                                        text_color=MUTED)
             self.after(1300, lambda: self._lat_begin(1))
         else:
@@ -702,11 +703,11 @@ class Wizard(ctk.CTkToplevel):
         for s in self.app.cfg.sinks:
             s.mute = False
         self.app.push()
-        msg = "有效敲击太少，可以直接手动调，或者重来一次"
+        msg = T("有效敲击太少，可以直接手动调，或者重来一次")
         if self._lat_error:
-            msg = f"播放失败：{self._lat_error}"
+            msg = f"{T('播放失败：')}{self._lat_error}"
         self._lat_verdict.configure(text=msg, text_color=WARN)
-        self._lat_status.configure(text="自动估算未完成", text_color=MUTED)
+        self._lat_status.configure(text=T("自动估算未完成"), text_color=MUTED)
 
     def _lat_apply(self) -> None:
         cfg = self.app.cfg
@@ -732,25 +733,26 @@ class Wizard(ctk.CTkToplevel):
             pass
 
         self._lat_verdict.configure(
-            text=f"{verdict}\n画面延迟已预置为 {cfg.visual_delay_ms:.0f} ms，"
-                 f"如果对不上再手动拖。", text_color=OK)
-        self._lat_status.configure(text="自动估算完成，可继续手动微调",
+            text=(f"{verdict}" + T("\n画面延迟已预置为 ")
+                  + f"{cfg.visual_delay_ms:.0f}" + T(" ms，如果对不上再手动拖。")),
+            text_color=OK)
+        self._lat_status.configure(text=T("自动估算完成，可继续手动微调"),
                                    text_color=OK)
         self._lat_busy = False
 
     def _s_done(self, parent) -> None:
         cfg = self.app.cfg
         self.tray_var = ctk.BooleanVar(value=cfg.minimize_to_tray)
-        a = cfg.sinks[0].device_name or "未选"
-        b = cfg.sinks[1].device_name or "未选"
-        self._text(parent, "配置完成", 16, OK, "bold", (22, 6))
-        self._text(parent, f"监听源   {cfg.tap_device_name or '未选'}", 12, MUTED,
+        a = cfg.sinks[0].device_name or T("未选")
+        b = cfg.sinks[1].device_name or T("未选")
+        self._text(parent, T("配置完成"), 16, OK, "bold", (22, 6))
+        self._text(parent, f"{T('监听源   ')}{cfg.tap_device_name or T('未选')}", 12, MUTED,
                    "normal", (6, 2))
-        self._text(parent, f"左声道   {a}", 12, MUTED, "normal", (0, 2))
-        self._text(parent, f"右声道   {b}", 12, MUTED, "normal", (0, 10))
-        ctk.CTkSwitch(parent, text="启动后最小化到托盘", variable=self.tray_var,
+        self._text(parent, f"{T('左声道   ')}{a}", 12, MUTED, "normal", (0, 2))
+        self._text(parent, f"{T('右声道   ')}{b}", 12, MUTED, "normal", (0, 10))
+        ctk.CTkSwitch(parent, text=T("启动后最小化到托盘"), variable=self.tray_var,
                       font=F(13), progress_color=ACCENT, text_color=TEXT
                       ).pack(anchor="w", padx=24, pady=(6, 12))
-        self._text(parent, "点「完成并启动」后音频桥会立刻开始工作。"
-                           "别忘了在主界面点一次「设为默认输出」。",
+        self._text(parent, T("点「完成并启动」后音频桥会立刻开始工作。"
+                           "别忘了在主界面点一次「设为默认输出」。"),
                    11, MUTED, "normal", (10, 0))

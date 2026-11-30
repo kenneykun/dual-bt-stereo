@@ -15,6 +15,7 @@ import ctypes
 import ctypes.wintypes as wt
 import subprocess
 import uuid
+from .i18n import T
 
 bth = ctypes.WinDLL("bthprops.cpl", use_last_error=True)
 advapi = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -118,7 +119,7 @@ class BtDevice:
         self._info = info
         self.address = int(info.Address.ullLong)
         self.mac = _mac(self.address)
-        self.name = info.szName or "(未命名)"
+        self.name = info.szName or T("(未命名)")
         self.connected = bool(info.fConnected)
         self.remembered = bool(info.fRemembered)
         self.authenticated = bool(info.fAuthenticated)
@@ -197,7 +198,10 @@ ERROR_TEXT = {
 
 
 def _err(code: int) -> str:
-    return ERROR_TEXT.get(code, f"Win32 错误 {code}")
+    text = ERROR_TEXT.get(code)
+    if text is None:
+        return f"{T('Win32 错误 ')}{code}"
+    return T(text)
 
 
 def _first_radio():
@@ -212,10 +216,10 @@ def _first_radio():
 
 
 def _set_services(device: BtDevice, services: tuple, flag: int) -> list[tuple[str, int]]:
-    labels = {A2DP_SINK: "A2DP 音频", AVRCP: "AVRCP 控制", HFP: "免提"}
+    labels = {A2DP_SINK: T("A2DP 音频"), AVRCP: T("AVRCP 控制"), HFP: T("免提")}
     find, radio = _first_radio()
     if find is None:
-        return [("没有可用的蓝牙适配器", -1)]
+        return [(T("没有可用的蓝牙适配器"), -1)]
     out: list[tuple[str, int]] = []
     try:
         for svc in services:
@@ -237,13 +241,13 @@ CODE_OK = 0
 
 def _fmt(label: str, rc: int) -> str:
     if rc == CODE_OK:
-        return f"{label}：已切换"
+        return f"{label}{T('：已切换')}"
     if rc == CODE_ALREADY:
-        return f"{label}：本来就是这个状态"
+        return f"{label}{T('：本来就是这个状态')}"
     if rc == 1060:
-        return f"{label}：这只设备没有该服务（忽略）"
+        return f"{label}{T('：这只设备没有该服务（忽略）')}"
     if rc == 1168:
-        return f"{label}：本来就没连上"
+        return f"{label}{T('：本来就没连上')}"
     return f"{label}：{_err(rc)}"
 
 
@@ -274,11 +278,11 @@ def connect(device: BtDevice, wait: float = 4.0) -> tuple[bool, list[str]]:
     import time
 
     if not device.authenticated:
-        return False, [f"{device.name} 还没配对 —— 先在系统设置里配对它"]
+        return False, [f"{device.name}{T(' 还没配对 —— 先在系统设置里配对它')}"]
 
     log: list[str] = []
     if audio_endpoint_active(device):
-        log.append("音频端点已经是活动状态")
+        log.append(T("音频端点已经是活动状态"))
         return True, log
 
     # start from a clean slate: a stale half-open A2DP link blocks re-negotiation
@@ -294,11 +298,11 @@ def connect(device: BtDevice, wait: float = 4.0) -> tuple[bool, list[str]]:
     deadline = time.time() + wait
     while time.time() < deadline:
         if audio_endpoint_active(device):
-            log.append("音频端点已激活")
+            log.append(T("音频端点已激活"))
             return True, log
         time.sleep(0.5)
 
-    log.append("音频端点仍未出现 —— 试试把音箱关机再开机")
+    log.append(T("音频端点仍未出现 —— 试试把音箱关机再开机"))
     return False, log
 
 
@@ -310,7 +314,7 @@ def disconnect(device: BtDevice, wait: float = 2.0) -> tuple[bool, list[str]]:
     time.sleep(wait)
     after = next((d for d in list_devices() if d.mac == device.mac), None)
     still = bool(after and after.connected)
-    log.append("系统报告：仍处于连接" if still else "系统报告：已断开")
+    log.append(T("系统报告：仍处于连接") if still else T("系统报告：已断开"))
     return not still, log
 
 
@@ -321,20 +325,20 @@ def service_running(name: str) -> tuple[bool | None, str]:
     SERVICE_QUERY_STATUS = 0x0004
     scm = advapi.OpenSCManagerW(None, None, SC_MANAGER_CONNECT)
     if not scm:
-        return None, f"无法访问服务管理器（错误 {ctypes.get_last_error()}）"
+        return None, f"{T('无法访问服务管理器（错误 ')}{ctypes.get_last_error()}）"
     try:
         h = advapi.OpenServiceW(scm, name, SERVICE_QUERY_STATUS)
         if not h:
-            return None, f"找不到服务 {name}"
+            return None, f"{T('找不到服务 ')}{name}"
         try:
             buf = ctypes.create_string_buffer(36)
             if not advapi.QueryServiceStatus(h, buf):
-                return None, f"查询 {name} 失败"
+                return None, f"{T('查询 ')}{name}{T(' 失败')}"
             state = ctypes.cast(buf, ctypes.POINTER(wt.DWORD))[1]
             running = state == 4      # SERVICE_RUNNING
-            labels = {1: "已停止", 2: "启动中", 3: "停止中", 4: "运行中",
-                      5: "继续挂起", 6: "暂停挂起", 7: "已暂停"}
-            return running, labels.get(state, f"状态 {state}")
+            labels = {1: T("已停止"), 2: T("启动中"), 3: T("停止中"), 4: T("运行中"),
+                      5: T("继续挂起"), 6: T("暂停挂起"), 7: T("已暂停")}
+            return running, labels.get(state, f"{T('状态 ')}{state}")
         finally:
             advapi.CloseServiceHandle(h)
     finally:
@@ -349,42 +353,42 @@ def diagnose(device: BtDevice | None = None) -> list[tuple[str, str]]:
 
     ok, text = service_running("bthserv")
     if ok is None:
-        out.append(("warn", f"蓝牙支持服务：{text}"))
+        out.append(("warn", f"{T('蓝牙支持服务：')}{text}"))
     elif ok:
-        out.append(("ok", "蓝牙支持服务 bthserv：运行中"))
+        out.append(("ok", T("蓝牙支持服务 bthserv：运行中")))
     else:
-        out.append(("bad", f"蓝牙支持服务 bthserv：{text} —— 连接蓝牙必须有它"))
+        out.append(("bad", f"{T('蓝牙支持服务 bthserv：')}{text}{T(' —— 连接蓝牙必须有它')}"))
 
     n = radios()
     if n == 0:
-        out.append(("bad", "没有可用的蓝牙适配器（USB 适配器被拔出，或驱动异常）"))
+        out.append(("bad", T("没有可用的蓝牙适配器（USB 适配器被拔出，或驱动异常）")))
     elif n == 1:
-        out.append(("ok", "蓝牙适配器：1 个可用"))
+        out.append(("ok", T("蓝牙适配器：1 个可用")))
     else:
-        out.append(("warn", f"蓝牙适配器：{n} 个同时可用，多适配器容易互相抢占设备"))
+        out.append(("warn", f"{T('蓝牙适配器：')}{n}{T(' 个同时可用，多适配器容易互相抢占设备')}"))
 
     if device is not None:
         if not device.authenticated:
-            out.append(("bad", f"{device.name} 未完成配对 —— 请先在系统设置里配对"))
+            out.append(("bad", f"{device.name}{T(' 未完成配对 —— 请先在系统设置里配对')}"))
         else:
-            out.append(("ok", f"{device.name} 已配对"))
+            out.append(("ok", f"{device.name}{T(' 已配对')}"))
 
         if device.connected:
-            out.append(("ok", "系统报告：已连接"))
+            out.append(("ok", T("系统报告：已连接")))
         else:
-            out.append(("warn", "系统报告：未连接 —— 可以点「连接」试试"))
+            out.append(("warn", T("系统报告：未连接 —— 可以点「连接」试试")))
 
         try:
             endpoints = audio.list_render_devices()
             hit = [d for d in endpoints
                    if device.name[:6] and device.name[:6] in d.name]
             if hit:
-                out.append(("ok", f"音频端点已出现：{hit[0].name}"))
+                out.append(("ok", f"{T('音频端点已出现：')}{hit[0].name}"))
             else:
-                out.append(("bad", "系统里没有对应的音频端点 —— "
-                                   "蓝牙连上了但 A2DP 服务没起来"))
+                out.append(("bad", T("系统里没有对应的音频端点 —— "
+                                   "蓝牙连上了但 A2DP 服务没起来")))
         except Exception as exc:
-            out.append(("warn", f"枚举音频端点失败：{exc}"))
+            out.append(("warn", f"{T('枚举音频端点失败：')}{exc}"))
 
     return out
 
@@ -422,13 +426,13 @@ def _delete_pairing_key(mac: str) -> tuple[bool, str]:
                     break
                 winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, f"{path}\\{child}")
         winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, path)
-        return True, "已删除配对记录（注册表）"
+        return True, T("已删除配对记录（注册表）")
     except FileNotFoundError:
-        return True, "本来就没有配对记录"
+        return True, T("本来就没有配对记录")
     except PermissionError:
-        return False, "需要管理员权限才能删除"
+        return False, T("需要管理员权限才能删除")
     except OSError as exc:
-        return False, f"删除失败：{exc}"
+        return False, f"{T('删除失败：')}{exc}"
 
 
 def remove_pairing(device: BtDevice) -> tuple[bool, str]:
@@ -443,7 +447,7 @@ def remove_pairing(device: BtDevice) -> tuple[bool, str]:
     addr.ullLong = device.address
     rc = bth.BluetoothRemoveDevice(ctypes.byref(addr))
     if rc == 0:
-        return True, f"已解除 {device.name} 的配对"
+        return True, f"{T('已解除 ')}{device.name}{T(' 的配对')}"
     if rc == 1168:
         ok, msg = _delete_pairing_key(device.mac)
         return ok, f"{device.name}：{msg}"

@@ -5,7 +5,7 @@
 Turn two Bluetooth speakers into a real left/right stereo pair on Windows 10 / 11.
 **One exe. No Python install, no virtual audio driver.**
 
-![Main window](界面截图.png)
+![Main window](main-en.png)
 
 ---
 
@@ -60,7 +60,7 @@ exposes the parameters it uses along the way.
 
 ## First-run wizard
 
-![Setup wizard](初次设置.png)
+![Setup wizard](wizard-en.png)
 
 Opens automatically on first launch. Six steps:
 
@@ -78,7 +78,7 @@ and you'll be asked again next launch. To redo it: **Advanced → Run wizard aga
 
 ### Latency calibration: manual first
 
-![Latency calibration](延迟校准.png)
+![Latency calibration](wizard-en.png)
 
 Two Bluetooth speakers rarely have the same latency, and a few tens of milliseconds of
 mismatch is enough to pull the stereo image apart. The point of this step is that **you
@@ -225,7 +225,7 @@ its own preset (bass on the main speaker, vocal on the secondary, for instance).
 
 **Advanced settings** in the bottom-right opens a separate panel — this is the mixer:
 
-![Advanced settings](高级设置.png)
+![Advanced settings](advanced-en.png)
 
 Per channel: volume, delay, target buffer, high-pass, three-band EQ, mute, polarity. Global:
 sample rate, block size, max drift correction, **input gain**. After a manual EQ change the
@@ -245,7 +245,7 @@ needs the delay).
 
 ## Room layout: 2 to 8 speakers
 
-![Room layout](声场布局.png)
+![Room layout](layout-en.png)
 
 **Room layout** opens a floor plan. **Drag the speakers around**; the app decides what each
 one plays and when:
@@ -272,7 +272,7 @@ coefficients rather than jumping, so there's no click.
 
 ## Bluetooth devices and diagnostics
 
-![Bluetooth devices](蓝牙设备.png)
+![Bluetooth devices](bluetooth-en.png)
 
 **Bluetooth devices…** in the bottom-right of the Devices card opens this panel. It does
 three things:
@@ -487,6 +487,15 @@ assets/                   icons
 
 > Batch files are **ASCII with CRLF** line endings, so they display correctly whether the
 > console code page is 936 or 65001.
+
+## Language
+
+The interface speaks **Chinese and English**. Pick the language under
+**Advanced → 🌐** (top right): *Auto* follows the Windows display language,
+or force 中文 / English.
+
+Switching rebuilds the window you are in immediately; the main window picks the
+new language up the next time the app starts.
 
 ## Known limitations
 

@@ -16,6 +16,8 @@ Python install, no virtual audio driver.
 - **Latency calibration** — manual by design: align by ear with live sliders, or use the
   optional tap-based estimate as a starting point
 - **Tray** — closing the window leaves the bridge running
+- **Bilingual UI** — Chinese and English; *Auto* follows the Windows display language,
+  switch under Advanced → 🌐
 
 ## Usage
 
@@ -45,6 +47,7 @@ Full documentation: [README](README.md) · [简体中文](README.zh-CN.md)
 - **首次使用向导**：监听源 → 两只音箱 → 试音（合成音乐）→ 延迟校准，共 6 步
 - **延迟校准**：手动优先——边听边拖滑块对齐；敲击法测量作为可选的起点
 - **系统托盘**：关窗口只是缩到托盘，音频桥继续跑
+- **中英双语界面**：可选「自动」跟随系统语言，高级设置右上角 🌐 切换
 
 ## 使用
 

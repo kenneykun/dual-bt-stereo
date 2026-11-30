@@ -12,6 +12,7 @@ is exactly what needs compensating.
 from __future__ import annotations
 
 import statistics
+from .i18n import T
 
 MIN_TAPS = 3
 JITTER_FLOOR_MS = 45.0
@@ -52,9 +53,9 @@ def alignment(offset_a: float, offset_b: float, threshold_ms: float = 5.0):
     """
     delta = offset_a - offset_b
     if abs(delta) < threshold_ms:
-        return 0.0, 0.0, "两只音箱延迟几乎一致，不需要补偿"
+        return 0.0, 0.0, T("两只音箱延迟几乎一致，不需要补偿")
     if delta > 0:                       # A is slower -> hold B back
         return 0.0, round(delta, 1), \
-            f"左 A 比右 B 慢 {delta:.0f} ms → 把右 B 延后 {delta:.0f} ms 对齐"
+            f"{T('左 A 比右 B 慢 ')}{delta:.0f}{T(' ms → 把右 B 延后 ')}{delta:.0f}{T(' ms 对齐')}"
     return round(-delta, 1), 0.0, \
-        f"右 B 比左 A 慢 {-delta:.0f} ms → 把左 A 延后 {-delta:.0f} ms 对齐"
+        f"{T('右 B 比左 A 慢 ')}{-delta:.0f}{T(' ms → 把左 A 延后 ')}{-delta:.0f}{T(' ms 对齐')}"

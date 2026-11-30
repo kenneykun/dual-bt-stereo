@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import comtypes  # noqa: F401  (must precede soundcard)
 from pycaw.utils import AudioUtilities
 import soundcard as sc
+from .i18n import T
 
 _ole32 = ctypes.WinDLL("ole32")
 _ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
@@ -64,9 +65,9 @@ class RenderDevice:
     @property
     def label(self) -> str:
         if self.is_bluetooth:
-            tag = "蓝牙免提" if self.enumerator.upper() == "BTHHFENUM" else "蓝牙"
+            tag = T("蓝牙免提") if self.enumerator.upper() == "BTHHFENUM" else T("蓝牙")
         else:
-            tag = "本地"
+            tag = T("本地")
         return f"{self.name}  [{tag}]"
 
 

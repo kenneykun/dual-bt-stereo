@@ -22,6 +22,8 @@ from .engine import Bridge
 from .theme import (ACCENT, ACCENT_H, BG, CARD, CARD_HI, DANGER, FAMILY, F, LINE,
                     MUTED, OK, TEXT, WARN, center)
 from .tray import Tray
+from . import i18n
+from .i18n import T
 
 
 class SliderRow:
@@ -59,7 +61,7 @@ class AdvancedWindow(ctk.CTkToplevel):
     def __init__(self, app: "App"):
         super().__init__(app)
         self.app = app
-        self.title("高级设置")
+        self.title(T("高级设置"))
         self.configure(fg_color=BG)
         center(self, 1040, 850)
         self.transient(app)
@@ -67,16 +69,26 @@ class AdvancedWindow(ctk.CTkToplevel):
 
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=24, pady=(20, 8))
-        ctk.CTkLabel(head, text="高级设置", font=F(20, "bold"),
+        ctk.CTkLabel(head, text=T("高级设置"), font=F(20, "bold"),
                      text_color=TEXT).pack(side="left")
-        ctk.CTkLabel(head, text="这里才是混音台；主界面日常用不着",
+        ctk.CTkLabel(head, text=T("这里才是混音台；主界面日常用不着"),
                      font=F(12), text_color=MUTED).pack(side="left", padx=12)
-        ctk.CTkButton(head, text="重新引导", width=96, height=32, corner_radius=10,
+        ctk.CTkButton(head, text=T("重新引导"), width=96, height=32, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._run_wizard).pack(side="right", padx=(0, 8))
-        ctk.CTkButton(head, text="恢复默认", width=96, height=32, corner_radius=10,
+        ctk.CTkButton(head, text=T("恢复默认"), width=96, height=32, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._reset).pack(side="right")
+        self.lang_menu = ctk.CTkOptionMenu(
+            head, values=["自动 / Auto", "中文", "English"], width=112, height=32,
+            font=F(12), fg_color=CARD_HI, button_color=CARD_HI,
+            button_hover_color=LINE, dropdown_fg_color=CARD, text_color=TEXT,
+            command=self._language_changed)
+        self.lang_menu.set({"zh": "中文", "en": "English"}.get(
+            self.app.cfg.language, "自动 / Auto"))
+        self.lang_menu.pack(side="right", padx=(0, 8))
+        ctk.CTkLabel(head, text="🌐", font=F(13), text_color=MUTED
+                     ).pack(side="right", padx=(0, 4))
 
         body = ctk.CTkScrollableFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=18, pady=(0, 18))
@@ -93,12 +105,12 @@ class AdvancedWindow(ctk.CTkToplevel):
         card.grid(row=0, column=idx, sticky="new", padx=6, pady=6)
         card.columnconfigure(1, weight=1)
 
-        title = "左声道" if idx == 0 else "右声道"
+        title = T("左声道") if idx == 0 else T("右声道")
         ctk.CTkLabel(card, text=title, font=F(15, "bold"),
                      text_color=TEXT).grid(row=0, column=0, columnspan=3,
                                            sticky="w", padx=18, pady=(16, 2))
         self._name_lbl = ctk.CTkLabel(
-            card, text=self.app.cfg.sinks[idx].device_name or "未选择",
+            card, text=self.app.cfg.sinks[idx].device_name or T("未选择"),
             font=F(12), text_color=MUTED)
         self._name_lbl.grid(row=1, column=0, columnspan=3, sticky="w", padx=18)
 
@@ -115,26 +127,26 @@ class AdvancedWindow(ctk.CTkToplevel):
             cfg.delay_ms = round(v, 0)
             push()
 
-        rows["gain"] = SliderRow(card, r, "音量", -40, 12, cfg.gain_db,
+        rows["gain"] = SliderRow(card, r, T("音量"), -40, 12, cfg.gain_db,
                                  lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "gain_db", round(v, 2)), push()), 0.5)
         r += 1
-        rows["delay"] = SliderRow(card, r, "延迟", 0, 500, cfg.delay_ms,
+        rows["delay"] = SliderRow(card, r, T("延迟"), 0, 500, cfg.delay_ms,
                                   lambda v: f"{v:.0f} ms", manual_delay, 1)
         r += 1
-        rows["target"] = SliderRow(card, r, "缓冲", 40, 400, cfg.target_ms,
+        rows["target"] = SliderRow(card, r, T("缓冲"), 40, 400, cfg.target_ms,
                                    lambda v: f"{v:.0f} ms", lambda v: (setattr(cfg, "target_ms", round(v, 0)), push()), 10)
         r += 1
-        rows["hpf"] = SliderRow(card, r, "高通", 0, 300, cfg.hpf_hz,
-                                lambda v: ("关" if v < 15 else f"{v:.0f} Hz"),
+        rows["hpf"] = SliderRow(card, r, T("高通"), 0, 300, cfg.hpf_hz,
+                                lambda v: (T("关") if v < 15 else f"{v:.0f} Hz"),
                                 lambda v: (setattr(cfg, "hpf_hz", round(v, 0)), push(), self._mark_custom(idx)), 1)
         r += 1
-        rows["low"] = SliderRow(card, r, "低音", -12, 12, cfg.low_db,
+        rows["low"] = SliderRow(card, r, T("低音"), -12, 12, cfg.low_db,
                                 lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "low_db", round(v, 2)), push(), self._mark_custom(idx)), 0.5)
         r += 1
-        rows["mid"] = SliderRow(card, r, "中音", -12, 12, cfg.mid_db,
+        rows["mid"] = SliderRow(card, r, T("中音"), -12, 12, cfg.mid_db,
                                 lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "mid_db", round(v, 2)), push(), self._mark_custom(idx)), 0.5)
         r += 1
-        rows["high"] = SliderRow(card, r, "高音", -12, 12, cfg.high_db,
+        rows["high"] = SliderRow(card, r, T("高音"), -12, 12, cfg.high_db,
                                  lambda v: f"{v:+.1f} dB", lambda v: (setattr(cfg, "high_db", round(v, 2)), push(), self._mark_custom(idx)), 0.5)
         r += 1
 
@@ -142,17 +154,17 @@ class AdvancedWindow(ctk.CTkToplevel):
         switches.grid(row=r, column=0, columnspan=3, sticky="w", padx=18, pady=(10, 6))
         rows["mute"] = ctk.BooleanVar(value=cfg.mute)
         rows["invert"] = ctk.BooleanVar(value=cfg.invert)
-        ctk.CTkSwitch(switches, text="静音", variable=rows["mute"], font=F(13),
+        ctk.CTkSwitch(switches, text=T("静音"), variable=rows["mute"], font=F(13),
                       progress_color=ACCENT, width=90,
                       command=lambda: (setattr(cfg, "mute", bool(rows["mute"].get())), push())
                       ).pack(side="left", padx=(0, 20))
-        ctk.CTkSwitch(switches, text="反相", variable=rows["invert"], font=F(13),
+        ctk.CTkSwitch(switches, text=T("反相"), variable=rows["invert"], font=F(13),
                       progress_color=ACCENT, width=90,
                       command=lambda: (setattr(cfg, "invert", bool(rows["invert"].get())), push())
                       ).pack(side="left")
         r += 1
 
-        rows["status"] = ctk.CTkLabel(card, text="未启动", font=F(12),
+        rows["status"] = ctk.CTkLabel(card, text=T("未启动"), font=F(12),
                                       text_color=MUTED, justify="left")
         rows["status"].grid(row=r, column=0, columnspan=3, sticky="w",
                             padx=18, pady=(6, 16))
@@ -168,7 +180,7 @@ class AdvancedWindow(ctk.CTkToplevel):
         card.grid(row=1, column=0, columnspan=2, sticky="ew", padx=6, pady=6)
         card.columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(card, text="全局", font=F(15, "bold"), text_color=TEXT
+        ctk.CTkLabel(card, text=T("全局"), font=F(15, "bold"), text_color=TEXT
                      ).grid(row=0, column=0, columnspan=3, sticky="w",
                             padx=18, pady=(16, 8))
 
@@ -176,7 +188,7 @@ class AdvancedWindow(ctk.CTkToplevel):
         row = ctk.CTkFrame(card, fg_color="transparent")
         row.grid(row=1, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 6))
 
-        ctk.CTkLabel(row, text="采样率", font=F(13), text_color=MUTED
+        ctk.CTkLabel(row, text=T("采样率"), font=F(13), text_color=MUTED
                      ).pack(side="left")
         self.sr_menu = ctk.CTkOptionMenu(
             row, values=["44100", "48000", "96000"], width=110, height=32,
@@ -187,7 +199,7 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.sr_menu.set(str(g.sample_rate))
         self.sr_menu.pack(side="left", padx=(8, 26))
 
-        ctk.CTkLabel(row, text="块大小", font=F(13), text_color=MUTED
+        ctk.CTkLabel(row, text=T("块大小"), font=F(13), text_color=MUTED
                      ).pack(side="left")
         self.blk_menu = ctk.CTkOptionMenu(
             row, values=["240", "480", "960"], width=90, height=32,
@@ -199,17 +211,17 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.blk_menu.pack(side="left", padx=(8, 0))
 
         self.drift_row = SliderRow(
-            card, 2, "最大漂移", 0.05, 2.0, g.max_drift_pct,
+            card, 2, T("最大漂移"), 0.05, 2.0, g.max_drift_pct,
             lambda v: f"{v:.2f} %",
             lambda v: self._set_global("max_drift_pct", round(v, 2)), 0.05)
 
         self.trim_row = SliderRow(
-            card, 3, "输入增益", -24.0, 24.0, g.tap_trim_db,
+            card, 3, T("输入增益"), -24.0, 24.0, g.tap_trim_db,
             lambda v: ("0 dB" if abs(v) < 0.05 else f"{v:+.1f} dB"),
             lambda v: self._set_global("tap_trim_db", round(v, 1)), 0.5)
 
-        ctk.CTkLabel(card, text="漂移补偿上限越大越不容易断音，但变调越明显；"
-                                "输入增益用于修正监听源的采集电平差异",
+        ctk.CTkLabel(card, text=T("漂移补偿上限越大越不容易断音，但变调越明显；"
+                                  "输入增益用于修正监听源的采集电平差异"),
                      font=F(11), text_color=MUTED
                      ).grid(row=4, column=0, columnspan=3, sticky="w",
                             padx=18, pady=(0, 10))
@@ -218,22 +230,22 @@ class AdvancedWindow(ctk.CTkToplevel):
         prof = ctk.CTkFrame(card, fg_color="transparent")
         prof.grid(row=5, column=0, columnspan=3, sticky="ew", padx=18,
                   pady=(0, 16))
-        ctk.CTkLabel(prof, text="配置存档", font=F(13), text_color=MUTED,
+        ctk.CTkLabel(prof, text=T("配置存档"), font=F(13), text_color=MUTED,
                      width=64, anchor="w").pack(side="left")
         self.profile_menu = ctk.CTkOptionMenu(
-            prof, values=["（无）"], width=180, height=32, font=F(12),
+            prof, values=[T("（无）")], width=180, height=32, font=F(12),
             fg_color=CARD_HI, button_color=CARD_HI, button_hover_color=LINE,
             dropdown_fg_color=CARD, text_color=TEXT)
         self.profile_menu.pack(side="left", padx=(6, 10))
-        ctk.CTkButton(prof, text="保存为…", width=84, height=32, corner_radius=9,
+        ctk.CTkButton(prof, text=T("保存为…"), width=84, height=32, corner_radius=9,
                       font=F(12), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._save_profile
                       ).pack(side="left")
-        ctk.CTkButton(prof, text="载入", width=64, height=32, corner_radius=9,
+        ctk.CTkButton(prof, text=T("载入"), width=64, height=32, corner_radius=9,
                       font=F(12), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._load_profile
                       ).pack(side="left", padx=6)
-        ctk.CTkButton(prof, text="删除", width=64, height=32, corner_radius=9,
+        ctk.CTkButton(prof, text=T("删除"), width=64, height=32, corner_radius=9,
                       font=F(12), fg_color="#3a2226", hover_color="#4d2b31",
                       text_color="#e8a0a8", command=self._delete_profile
                       ).pack(side="left")
@@ -248,14 +260,27 @@ class AdvancedWindow(ctk.CTkToplevel):
             self.app.pending_note = ""
         self._refresh_profiles()
 
+    def _language_changed(self, label: str) -> None:
+        setting = {"中文": "zh", "English": "en"}.get(label, "auto")
+        self.app.cfg.language = setting
+        i18n.set_language(i18n.resolve(setting))
+        try:
+            config.save(self.app.cfg)
+        except Exception:
+            pass
+        # this window rebuilds so the change is visible immediately; the main
+        # window keeps its language until the next launch
+        self.app.pending_note = T("语言已切换，主界面重启后生效")
+        self.after(150, self.app._refresh_advanced)
+
     def _refresh_profiles(self) -> None:
         names = config.list_profiles()
         try:
-            self.profile_menu.configure(values=names or ["（无）"])
+            self.profile_menu.configure(values=names or [T("（无）")])
             if names and self.profile_menu.get() not in names:
                 self.profile_menu.set(names[0])
             elif not names:
-                self.profile_menu.set("（无）")
+                self.profile_menu.set(T("（无）"))
         except Exception:
             pass
 
@@ -264,11 +289,11 @@ class AdvancedWindow(ctk.CTkToplevel):
             name = self.profile_menu.get()
         except Exception:
             return ""
-        return "" if name == "（无）" else name
+        return "" if name == T("（无）") else name
 
     def _save_profile(self) -> None:
-        dlg = ctk.CTkInputDialog(text="给这套配置起个名字（例如：客厅双箱）：",
-                                 title="保存配置")
+        dlg = ctk.CTkInputDialog(text=T("给这套配置起个名字（例如：客厅双箱）："),
+                                 title=T("保存配置"))
         name = (dlg.get_input() or "").strip()
         if not name:
             return
@@ -277,22 +302,22 @@ class AdvancedWindow(ctk.CTkToplevel):
             self._refresh_profiles()
             self.profile_menu.set(config.list_profiles() and name or name)
             self.profile_note.configure(
-                text=f"已保存为「{name}」→ {path.name}", text_color=OK)
+                text=f"{T('已保存为「')}{name}」→ {path.name}", text_color=OK)
         except Exception as exc:
-            self.profile_note.configure(text=f"保存失败：{exc}", text_color=DANGER)
+            self.profile_note.configure(text=f"{T('保存失败：')}{exc}", text_color=DANGER)
 
     def _load_profile(self) -> None:
         name = self._profile_name()
         if not name:
-            self.profile_note.configure(text="还没有可载入的配置",
+            self.profile_note.configure(text=T("还没有可载入的配置"),
                                         text_color=WARN)
             return
         new = config.load_named(name)
         if new is None:
-            self.profile_note.configure(text=f"读不到「{name}」", text_color=DANGER)
+            self.profile_note.configure(text=f"{T('读不到「')}{name}」", text_color=DANGER)
             return
         self.app.apply_config(new)
-        self.app.pending_note = f"已载入配置「{name}」"
+        self.app.pending_note = f"{T('已载入配置「')}{name}」"
         # rebuilding the window from inside its own callback is fragile;
         # let the event loop do it after this handler returns
         self.after(80, self.app._refresh_advanced)
@@ -304,9 +329,9 @@ class AdvancedWindow(ctk.CTkToplevel):
         try:
             (config.CONFIG_DIR / f"{name}.json").unlink(missing_ok=True)
             self._refresh_profiles()
-            self.profile_note.configure(text=f"已删除「{name}」", text_color=WARN)
+            self.profile_note.configure(text=f"{T('已删除「')}{name}」", text_color=WARN)
         except Exception as exc:
-            self.profile_note.configure(text=f"删除失败：{exc}", text_color=DANGER)
+            self.profile_note.configure(text=f"{T('删除失败：')}{exc}", text_color=DANGER)
 
     def _set_global(self, field: str, value) -> None:
         setattr(self.app.cfg, field, value)
@@ -348,15 +373,17 @@ class AdvancedWindow(ctk.CTkToplevel):
             idx = ed["index"]
             lbl = ed["rows"]["status"]
             if not stats:
-                lbl.configure(text="未启动", text_color=MUTED)
+                lbl.configure(text=T("未启动"), text_color=MUTED)
                 continue
             s = stats["sinks"][idx]
             if not s["connected"]:
-                lbl.configure(text="设备未连接，重试中…", text_color=DANGER)
+                lbl.configure(text=T("设备未连接，重试中…"), text_color=DANGER)
             else:
                 lbl.configure(
-                    text=f"缓冲 {s['fill_ms']:.0f} ms   ·   漂移 {s['ratio_ppm']:+.0f} ppm   ·   "
-                         f"欠载 {s['underruns']}   丢块 {s['skips']}",
+                    text=(f"{T('缓冲 ')}{s['fill_ms']:.0f}" + T(" ms   ·   漂移 ")
+                           + f"{s['ratio_ppm']:+.0f}" + T(" ppm   ·   欠载 ")
+                           + f"{s['underruns']}" + T("   丢块 ")
+                           + f"{s['skips']}"),
                     text_color=OK if s["underruns"] == 0 else WARN)
 
 
@@ -369,7 +396,7 @@ class LayoutWindow(ctk.CTkToplevel):
     def __init__(self, app: "App"):
         super().__init__(app)
         self.app = app
-        self.title("声场布局")
+        self.title(T("声场布局"))
         self.configure(fg_color=BG)
         center(self, 1120, 780)
         self.transient(app)
@@ -380,9 +407,9 @@ class LayoutWindow(ctk.CTkToplevel):
 
         left = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16)
         left.pack(side="left", fill="both", expand=True, padx=(20, 10), pady=20)
-        ctk.CTkLabel(left, text="房间", font=F(15, "bold"), text_color=TEXT
+        ctk.CTkLabel(left, text=T("房间"), font=F(15, "bold"), text_color=TEXT
                      ).pack(anchor="w", padx=18, pady=(14, 2))
-        ctk.CTkLabel(left, text="拖动音箱摆位，拖动十字标记设定听音点",
+        ctk.CTkLabel(left, text=T("拖动音箱摆位，拖动十字标记设定听音点"),
                      font=F(11), text_color=MUTED).pack(anchor="w", padx=18)
 
         self.canvas = tk.Canvas(left, width=self.CW, height=self.CH, bg=BG,
@@ -396,38 +423,38 @@ class LayoutWindow(ctk.CTkToplevel):
         right.pack(side="left", fill="y", padx=(10, 20), pady=20)
         right.pack_propagate(False)
 
-        ctk.CTkLabel(right, text="模式", font=F(15, "bold"), text_color=TEXT
+        ctk.CTkLabel(right, text=T("模式"), font=F(15, "bold"), text_color=TEXT
                      ).pack(anchor="w", padx=18, pady=(16, 4))
         self.mode_menu = ctk.CTkOptionMenu(
-            right, values=[layout_mod.MODES[k] for k in layout_mod.MODES],
+            right, values=[T(layout_mod.MODES[k]) for k in layout_mod.MODES],
             height=34, font=F(13), fg_color=CARD_HI, button_color=CARD_HI,
             button_hover_color=LINE, dropdown_fg_color=CARD, text_color=TEXT,
             command=self._mode_changed)
-        self.mode_menu.set(layout_mod.MODES[self.app.cfg.mode])
+        self.mode_menu.set(T(layout_mod.MODES[self.app.cfg.mode]))
         self.mode_menu.pack(fill="x", padx=18)
 
         self.auto_delay = ctk.BooleanVar(value=self.app.cfg.auto_delay)
         self.auto_level = ctk.BooleanVar(value=self.app.cfg.auto_level)
         self.orbit = ctk.BooleanVar(value=self.app.cfg.orbit)
-        for text, var, slot in (("按距离自动对齐", self.auto_delay, self._toggles),
-                                ("距离远近音量补偿", self.auto_level, self._toggles),
-                                ("声源自动环绕", self.orbit, self._toggles)):
+        for text, var, slot in ((T("按距离自动对齐"), self.auto_delay, self._toggles),
+                                (T("距离远近音量补偿"), self.auto_level, self._toggles),
+                                (T("声源自动环绕"), self.orbit, self._toggles)):
             ctk.CTkSwitch(right, text=text, variable=var, font=F(12),
                           progress_color=ACCENT, text_color=MUTED,
                           command=slot).pack(anchor="w", padx=18, pady=4)
 
-        ctk.CTkLabel(right, text="音箱", font=F(15, "bold"), text_color=TEXT
+        ctk.CTkLabel(right, text=T("音箱"), font=F(15, "bold"), text_color=TEXT
                      ).pack(anchor="w", padx=18, pady=(12, 2))
         self.list_box = ctk.CTkScrollableFrame(right, fg_color="transparent",
                                                height=170)
         self.list_box.pack(fill="x", padx=10, pady=(0, 4))
 
-        ctk.CTkButton(right, text="＋ 添加音箱", height=34, corner_radius=10,
+        ctk.CTkButton(right, text=T("＋ 添加音箱"), height=34, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._add).pack(fill="x", padx=18,
                                                                pady=(4, 10))
 
-        ctk.CTkLabel(right, text="选中音箱", font=F(13, "bold"), text_color=TEXT
+        ctk.CTkLabel(right, text=T("选中音箱"), font=F(13, "bold"), text_color=TEXT
                      ).pack(anchor="w", padx=18)
         self.dev_menu = ctk.CTkOptionMenu(
             right, values=["—"], height=34, font=F(12), fg_color=CARD_HI,
@@ -437,7 +464,7 @@ class LayoutWindow(ctk.CTkToplevel):
 
         row = ctk.CTkFrame(right, fg_color="transparent")
         row.pack(fill="x", padx=18)
-        ctk.CTkLabel(row, text="角色", font=F(12), text_color=MUTED
+        ctk.CTkLabel(row, text=T("角色"), font=F(12), text_color=MUTED
                      ).pack(side="left")
         self.role_menu = ctk.CTkOptionMenu(
             row, values=[layout_mod.ROLES[k] for k in layout_mod.ROLES],
@@ -450,7 +477,7 @@ class LayoutWindow(ctk.CTkToplevel):
                                  justify="left")
         self.info.pack(anchor="w", padx=18, pady=(8, 4))
 
-        self.btn_del = ctk.CTkButton(right, text="删除这只音箱", height=32,
+        self.btn_del = ctk.CTkButton(right, text=T("删除这只音箱"), height=32,
                                      corner_radius=10, font=F(12),
                                      fg_color="#3a2226", hover_color="#4d2b31",
                                      text_color="#e8a0a8", command=self._remove)
@@ -489,15 +516,15 @@ class LayoutWindow(ctk.CTkToplevel):
         x0, y0 = self._to_px(0, 0)
         x1, y1 = self._to_px(cfg.room_w, cfg.room_h)
         c.create_rectangle(x0, y0, x1, y1, outline=LINE, width=2, fill="#101318")
-        c.create_text((x0 + x1) / 2, y0 - 10, text="前（屏幕/舞台）",
+        c.create_text((x0 + x1) / 2, y0 - 10, text=T("前（屏幕/舞台）"),
                       fill=MUTED, font=(FAMILY, 10))
-        c.create_text((x0 + x1) / 2, y1 + 12, text="后",
+        c.create_text((x0 + x1) / 2, y1 + 12, text=T("后"),
                       fill=MUTED, font=(FAMILY, 10))
 
         lx, ly = self._to_px(cfg.listen_x, cfg.listen_y)
         c.create_line(lx - 9, ly, lx + 9, ly, fill=WARN, width=2)
         c.create_line(lx, ly - 9, lx, ly + 9, fill=WARN, width=2)
-        c.create_text(lx, ly + 20, text="听音点", fill=WARN, font=(FAMILY, 10))
+        c.create_text(lx, ly + 20, text=T("听音点"), fill=WARN, font=(FAMILY, 10))
 
         if cfg.mode == "spatial":
             self._draw_source()
@@ -525,7 +552,7 @@ class LayoutWindow(ctk.CTkToplevel):
                                 dash=(6, 4))
         self.canvas.create_oval(sx - 8, sy - 8, sx + 8, sy + 8,
                                 fill=ACCENT, outline="#ffffff", width=1)
-        self.canvas.create_text(sx, sy - 16, text="声源", fill=ACCENT,
+        self.canvas.create_text(sx, sy - 16, text=T("声源"), fill=ACCENT,
                                 font=(FAMILY, 10, "bold"))
 
     # -- interaction -----------------------------------------------------
@@ -581,7 +608,7 @@ class LayoutWindow(ctk.CTkToplevel):
     # -- controls --------------------------------------------------------
     def _mode_changed(self, label: str) -> None:
         for key, name in layout_mod.MODES.items():
-            if name == label:
+            if T(name) == label:
                 self.app.cfg.mode = key
                 break
         layout_mod.apply(self.app.cfg)
@@ -620,7 +647,7 @@ class LayoutWindow(ctk.CTkToplevel):
 
     def _add(self) -> None:
         if len(self.app.cfg.sinks) >= 8:
-            self.note.configure(text="最多 8 路输出。")
+            self.note.configure(text=T("最多 8 路输出。"))
             return
         self.note.configure(text="")
         layout_mod.add_sink(self.app.cfg)
@@ -634,8 +661,8 @@ class LayoutWindow(ctk.CTkToplevel):
     def _remove(self) -> None:
         if len(self.app.cfg.sinks) <= 2:
             self.note.configure(
-                text="至少要保留两只音箱——想换掉就改选上面那台设备。\n"
-                     "此处只从布局移除，不会解绑 Windows 配对。")
+                text=T("至少要保留两只音箱——想换掉就改选上面那台设备。\n"
+                       "此处只从布局移除，不会解绑 Windows 配对。"))
             return
         self.note.configure(text="")
         del self.app.cfg.sinks[self.sel]
@@ -650,7 +677,7 @@ class LayoutWindow(ctk.CTkToplevel):
         for w in self.list_box.winfo_children():
             w.destroy()
         for i, s in enumerate(self.app.cfg.sinks):
-            name = s.device_name or "未选择设备"
+            name = s.device_name or T("未选择设备")
             btn = ctk.CTkButton(
                 self.list_box, text=f"{i + 1}. {name}", anchor="w", height=30,
                 font=F(12), corner_radius=8,
@@ -676,12 +703,13 @@ class LayoutWindow(ctk.CTkToplevel):
             self.dev_menu.configure(values=labels)
             dev = next((d for d in self.app.devices if d.id == s.device_id), None)
             self.dev_menu.set(dev.label if dev else labels[0])
-        self.role_menu.set(layout_mod.ROLES.get(s.role, "全频"))
+        self.role_menu.set(layout_mod.ROLES.get(s.role, T("全频")))
         dist = layout_mod.distance(cfg, s)
         self.info.configure(
-            text=f"距离 {dist:.2f} m    延迟 {s.delay_ms:.1f} ms    "
-                 f"补偿 {s.trim_db:+.1f} dB\n"
-                 f"混合 L {s.mix_l:.2f} / R {s.mix_r:.2f}")
+            text=(f"{T('距离 ')}{dist:.2f}" + T(" m    延迟 ")
+                  + f"{s.delay_ms:.1f}" + T(" ms    补偿 ")
+                  + f"{s.trim_db:+.1f}" + T(" dB\n混合 L ")
+                  + f"{s.mix_l:.2f} / R {s.mix_r:.2f}"))
 
     def _tick(self) -> None:
         if self._closing:
@@ -706,7 +734,7 @@ class BluetoothWindow(ctk.CTkToplevel):
     def __init__(self, app: "App"):
         super().__init__(app)
         self.app = app
-        self.title("蓝牙设备")
+        self.title(T("蓝牙设备"))
         self.configure(fg_color=BG)
         center(self, 760, 720)
         self.transient(app)
@@ -718,7 +746,7 @@ class BluetoothWindow(ctk.CTkToplevel):
 
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=24, pady=(18, 6))
-        ctk.CTkLabel(head, text="蓝牙设备", font=F(20, "bold"),
+        ctk.CTkLabel(head, text=T("蓝牙设备"), font=F(20, "bold"),
                      text_color=TEXT).pack(side="left")
         self.lbl_status = ctk.CTkLabel(head, text="", font=F(12), text_color=MUTED)
         self.lbl_status.pack(side="left", padx=12)
@@ -729,36 +757,36 @@ class BluetoothWindow(ctk.CTkToplevel):
 
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=24)
-        self.btn_connect = ctk.CTkButton(bar, text="连接", width=100, height=34,
+        self.btn_connect = ctk.CTkButton(bar, text=T("连接"), width=100, height=34,
                                          corner_radius=10, font=F(13),
                                          fg_color=ACCENT, hover_color=ACCENT_H,
                                          command=lambda: self._act("connect"))
         self.btn_connect.pack(side="left")
-        self.btn_disconnect = ctk.CTkButton(bar, text="断开", width=100, height=34,
+        self.btn_disconnect = ctk.CTkButton(bar, text=T("断开"), width=100, height=34,
                                             corner_radius=10, font=F(13),
                                             fg_color=CARD_HI, hover_color=LINE,
                                             text_color=TEXT,
                                             command=lambda: self._act("disconnect"))
         self.btn_disconnect.pack(side="left", padx=8)
-        ctk.CTkButton(bar, text="诊断原因", width=110, height=34, corner_radius=10,
+        ctk.CTkButton(bar, text=T("诊断原因"), width=110, height=34, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self._diagnose).pack(side="left")
-        self.btn_unpair = ctk.CTkButton(bar, text="解除配对", width=100, height=34,
+        self.btn_unpair = ctk.CTkButton(bar, text=T("解除配对"), width=100, height=34,
                                         corner_radius=10, font=F(13),
                                         fg_color="#3a2226", hover_color="#4d2b31",
                                         text_color="#e8a0a8",
                                         command=self._unpair)
         self.btn_unpair.pack(side="left", padx=8)
         self._unpair_armed = False
-        ctk.CTkButton(bar, text="刷新", width=80, height=34, corner_radius=10,
+        ctk.CTkButton(bar, text=T("刷新"), width=80, height=34, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self.refresh).pack(side="right")
-        ctk.CTkButton(bar, text="系统蓝牙设置", width=120, height=34,
+        ctk.CTkButton(bar, text=T("系统蓝牙设置"), width=120, height=34,
                       corner_radius=10, font=F(13), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
                       command=bt_mod.open_settings).pack(side="right", padx=8)
 
-        ctk.CTkLabel(self, text="诊断", font=F(15, "bold"), text_color=TEXT
+        ctk.CTkLabel(self, text=T("诊断"), font=F(15, "bold"), text_color=TEXT
                      ).pack(anchor="w", padx=24, pady=(14, 2))
         self.diag = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=14,
                                            height=190)
@@ -774,17 +802,17 @@ class BluetoothWindow(ctk.CTkToplevel):
             n_radio = bt_mod.radios()
             running, state = bt_mod.service_running("bthserv")
             self.lbl_status.configure(
-                text=f"适配器 {n_radio} 个 · bthserv {state}",
+                text=f"{T('适配器 ')}{n_radio}{T(' 个 · bthserv ')}{state}",
                 text_color=OK if (n_radio and running) else WARN)
         except Exception as exc:
-            self.lbl_status.configure(text=f"枚举失败：{exc}", text_color=DANGER)
+            self.lbl_status.configure(text=f"{T('枚举失败：')}{exc}", text_color=DANGER)
             self.devices = []
 
         for w in self.list_box.winfo_children():
             w.destroy()
         if not self.devices:
             ctk.CTkLabel(self.list_box,
-                         text="没有已配对的设备。\n先在「系统蓝牙设置」里配对，再回来连接。",
+                         text=T("没有已配对的设备。\n先在「系统蓝牙设置」里配对，再回来连接。"),
                          font=F(12), text_color=MUTED, justify="left"
                          ).pack(anchor="w", padx=12, pady=12)
             return
@@ -793,7 +821,7 @@ class BluetoothWindow(ctk.CTkToplevel):
             dot = "●" if d.connected else "○"
             text = f"{dot}  {d.name}    {d.mac}"
             if not d.authenticated:
-                text += "   （未配对）"
+                text += T("   （未配对）")
             ctk.CTkButton(
                 self.list_box, text=text, anchor="w", height=34, font=F(13),
                 corner_radius=8,
@@ -822,8 +850,8 @@ class BluetoothWindow(ctk.CTkToplevel):
         for b in (self.btn_connect, self.btn_disconnect):
             b.configure(state="disabled")
         self._diag_clear()
-        self._diag_line("warn", f"正在{('连接' if kind == 'connect' else '断开')} "
-                                f"{dev.name} …")
+        verb = T("正在连接 ") if kind == "connect" else T("正在断开 ")
+        self._diag_line("warn", f"{T(verb)}{dev.name} …")
 
         def work():
             try:
@@ -833,7 +861,7 @@ class BluetoothWindow(ctk.CTkToplevel):
                     ok, log = bt_mod.disconnect(dev)
                 self._result = (ok, log)
             except Exception as exc:
-                self._result = (False, [f"调用失败：{exc}"])
+                self._result = (False, [f"{T('调用失败：')}{exc}"])
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -863,10 +891,10 @@ class BluetoothWindow(ctk.CTkToplevel):
             return
         if not self._unpair_armed:
             self._unpair_armed = True
-            self.btn_unpair.configure(text="再点一次确认")
+            self.btn_unpair.configure(text=T("再点一次确认"))
             self._diag_clear()
-            self._diag_line("warn", f"再点一次就会解除 {dev.name} 的配对。"
-                                    f"之后需要在系统蓝牙设置里重新配对。")
+            self._diag_line("warn", f"{T('再点一次就会解除 ')}{dev.name}"
+                                    + T(" 的配对。之后需要在系统蓝牙设置里重新配对。"))
             self.after(6000, self._unpair_reset)
             return
         self._unpair_reset()
@@ -878,7 +906,7 @@ class BluetoothWindow(ctk.CTkToplevel):
     def _unpair_reset(self) -> None:
         self._unpair_armed = False
         try:
-            self.btn_unpair.configure(text="解除配对")
+            self.btn_unpair.configure(text=T("解除配对"))
         except Exception:
             pass
 
@@ -904,6 +932,7 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.cfg = config.load()
+        i18n.set_language(i18n.resolve(self.cfg.language))
         self.bridge: Bridge | None = None
         self.devices: list[devices.RenderDevice] = []
         self.label_to_id: dict[str, str] = {}
@@ -920,7 +949,7 @@ class App(ctk.CTk):
         self._tray_notice = False
         self._chip_buttons: list[dict] = [{}, {}]
 
-        self.title("双蓝牙立体声")
+        self.title(T("双蓝牙立体声"))
         self.configure(fg_color=BG)
         center(self, 900, 800)
         self.minsize(860, 760)
@@ -949,10 +978,10 @@ class App(ctk.CTk):
                 self.tray = tray
                 self.after(1500, self._log_tray_state)
             else:
-                self.log_error(f"托盘不可用：{tray.error}")
+                self.log_error(f"{T('托盘不可用：')}{tray.error}")
         except Exception as exc:
             self.tray = None
-            self.log_error(f"托盘初始化失败：{exc}")
+            self.log_error(f"{T('托盘初始化失败：')}{exc}")
 
     def _log_tray_state(self) -> None:
         """Write the Shell_NotifyIcon outcome to app.log (support-friendly)."""
@@ -983,8 +1012,8 @@ class App(ctk.CTk):
         self.withdraw()
         if not self._tray_notice:
             self._tray_notice = True
-            self.tray.notify("双蓝牙立体声",
-                             "已最小化到托盘，音频桥继续运行。右键图标可以退出。")
+            self.tray.notify(T("双蓝牙立体声"),
+                             T("已最小化到托盘，音频桥继续运行。右键图标可以退出。"))
 
     def on_close(self) -> None:
         """X button: hide to the tray while the bridge keeps running."""
@@ -1035,18 +1064,18 @@ class App(ctk.CTk):
 
         left = ctk.CTkFrame(head, fg_color="transparent")
         left.pack(side="left")
-        ctk.CTkLabel(left, text="双蓝牙立体声", font=F(24, "bold"),
+        ctk.CTkLabel(left, text=T("双蓝牙立体声"), font=F(24, "bold"),
                      text_color=TEXT).pack(anchor="w")
-        ctk.CTkLabel(left, text="把两只蓝牙音箱变成一对真正的左右声道",
+        ctk.CTkLabel(left, text=T("把两只蓝牙音箱变成一对真正的左右声道"),
                      font=F(12), text_color=MUTED).pack(anchor="w", pady=(2, 0))
 
         right = ctk.CTkFrame(head, fg_color="transparent")
         right.pack(side="right")
-        self.pill = ctk.CTkLabel(right, text="已停止", font=F(12, "bold"),
+        self.pill = ctk.CTkLabel(right, text=T("已停止"), font=F(12, "bold"),
                                  text_color=MUTED, fg_color=CARD_HI,
                                  corner_radius=13, width=84, height=28)
         self.pill.pack(side="left", padx=(0, 12))
-        self.btn_run = ctk.CTkButton(right, text="启动", width=124, height=42,
+        self.btn_run = ctk.CTkButton(right, text=T("启动"), width=124, height=42,
                                      corner_radius=13, font=F(15, "bold"),
                                      fg_color=ACCENT, hover_color=ACCENT_H,
                                      text_color="#ffffff", command=self.toggle)
@@ -1058,27 +1087,27 @@ class App(ctk.CTk):
         card.pack(fill="x", padx=26, pady=9)
         card.columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(card, text="设备", font=F(15, "bold"), text_color=TEXT
+        ctk.CTkLabel(card, text=T("设备"), font=F(15, "bold"), text_color=TEXT
                      ).grid(row=0, column=0, columnspan=3, sticky="w",
                             padx=20, pady=(16, 6))
 
-        self.tap_menu = self._device_row(card, 1, "监听源", self._on_tap)
+        self.tap_menu = self._device_row(card, 1, T("监听源"), self._on_tap)
         self.btn_default = ctk.CTkButton(
-            card, text="设为默认输出", width=118, height=34, corner_radius=10,
+            card, text=T("设为默认输出"), width=118, height=34, corner_radius=10,
             font=F(12), fg_color=CARD_HI, hover_color=LINE, text_color=TEXT,
             command=self.switch_default)
         self.btn_default.grid(row=1, column=2, padx=(8, 20), pady=5)
 
         self.sink_menus = [
-            self._device_row(card, 2, "左声道", lambda v, i=0: self._on_sink(i, v)),
-            self._device_row(card, 3, "右声道", lambda v, i=1: self._on_sink(i, v)),
+            self._device_row(card, 2, T("左声道"), lambda v, i=0: self._on_sink(i, v)),
+            self._device_row(card, 3, T("右声道"), lambda v, i=1: self._on_sink(i, v)),
         ]
 
-        ctk.CTkLabel(card, text="声音先进入监听源（会被静音），再由程序按声道分发",
+        ctk.CTkLabel(card, text=T("声音先进入监听源（会被静音），再由程序按声道分发"),
                      font=F(11), text_color=MUTED
                      ).grid(row=4, column=0, columnspan=2, sticky="w",
                             padx=20, pady=(2, 16))
-        ctk.CTkButton(card, text="蓝牙设备…", width=104, height=30,
+        ctk.CTkButton(card, text=T("蓝牙设备…"), width=104, height=30,
                       corner_radius=9, font=F(12), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
                       command=self.open_bt
@@ -1104,24 +1133,24 @@ class App(ctk.CTk):
 
         top = ctk.CTkFrame(card, fg_color="transparent")
         top.pack(fill="x", padx=20, pady=(16, 4))
-        ctk.CTkLabel(top, text="音色预设", font=F(15, "bold"),
+        ctk.CTkLabel(top, text=T("音色预设"), font=F(15, "bold"),
                      text_color=TEXT).pack(side="left")
-        ctk.CTkLabel(top, text="点一下就应用", font=F(11), text_color=MUTED
+        ctk.CTkLabel(top, text=T("点一下就应用"), font=F(11), text_color=MUTED
                      ).pack(side="left", padx=10)
         self.link_var = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(top, text="左右联动", variable=self.link_var, font=F(12),
+        ctk.CTkSwitch(top, text=T("左右联动"), variable=self.link_var, font=F(12),
                       progress_color=ACCENT, width=96,
                       text_color=MUTED).pack(side="right")
 
         self.preset_rows = []
-        for i, side in enumerate(("左", "右")):
+        for i, side in enumerate((T("左"), T("右"))):
             row = ctk.CTkFrame(card, fg_color="transparent")
             row.pack(fill="x", padx=20, pady=(4, 4 if i == 0 else 16))
             ctk.CTkLabel(row, text=side, font=F(13, "bold"), text_color=MUTED,
                          width=22).pack(side="left", padx=(0, 8))
             for p in presets.PRESETS:
                 btn = ctk.CTkButton(
-                    row, text=p.name, width=88, height=34, corner_radius=17,
+                    row, text=T(p.name), width=88, height=34, corner_radius=17,
                     font=F(13), fg_color=CARD_HI, hover_color=LINE,
                     text_color=MUTED,
                     command=lambda k=p.key, idx=i: self.choose_preset(idx, k))
@@ -1157,22 +1186,22 @@ class App(ctk.CTk):
 
         top = ctk.CTkFrame(card, fg_color="transparent")
         top.grid(row=0, column=0, columnspan=3, sticky="ew", padx=20, pady=(16, 2))
-        ctk.CTkLabel(top, text="音量与对齐", font=F(15, "bold"),
+        ctk.CTkLabel(top, text=T("音量与对齐"), font=F(15, "bold"),
                      text_color=TEXT).pack(side="left")
-        ctk.CTkButton(top, text="咔哒对齐测试", width=112, height=32,
+        ctk.CTkButton(top, text=T("咔哒对齐测试"), width=112, height=32,
                       corner_radius=10, font=F(12), fg_color=CARD_HI,
                       hover_color=LINE, text_color=TEXT,
                       command=self.click_test).pack(side="right")
 
         self.vol_rows = [
-            SliderRow(card, 1, "左", -40, 12, self.cfg.sinks[0].gain_db,
+            SliderRow(card, 1, T("左"), -40, 12, self.cfg.sinks[0].gain_db,
                       lambda v: f"{v:+.1f} dB", lambda v, i=0: self._on_vol(i, v), 0.5),
-            SliderRow(card, 2, "右", -40, 12, self.cfg.sinks[1].gain_db,
+            SliderRow(card, 2, T("右"), -40, 12, self.cfg.sinks[1].gain_db,
                       lambda v: f"{v:+.1f} dB", lambda v, i=1: self._on_vol(i, v), 0.5),
         ]
         for r in self.vol_rows:
             r.slider.grid_configure(pady=(2, 10))
-        ctk.CTkLabel(card, text="两只音箱灵敏度不同时，用这里把响度调平",
+        ctk.CTkLabel(card, text=T("两只音箱灵敏度不同时，用这里把响度调平"),
                      font=F(11), text_color=MUTED
                      ).grid(row=3, column=0, columnspan=3, sticky="w",
                             padx=20, pady=(0, 14))
@@ -1197,7 +1226,7 @@ class App(ctk.CTk):
         info = ctk.CTkFrame(bar, fg_color="transparent")
         info.pack(side="left", fill="x", expand=True)
 
-        self.lbl_cap = ctk.CTkLabel(info, text="采集  —", font=F(12),
+        self.lbl_cap = ctk.CTkLabel(info, text=T("采集  —"), font=F(12),
                                     text_color=MUTED, anchor="w")
         self.lbl_cap.pack(anchor="w")
         self.meter = ctk.CTkProgressBar(info, height=5, corner_radius=3,
@@ -1206,14 +1235,14 @@ class App(ctk.CTk):
         self.meter.set(0)
         self.meter.pack(anchor="w", pady=(6, 8))
 
-        self.lbl_state = ctk.CTkLabel(info, text="未启动", font=F(12),
+        self.lbl_state = ctk.CTkLabel(info, text=T("未启动"), font=F(12),
                                       text_color=MUTED, anchor="w")
         self.lbl_state.pack(anchor="w")
 
-        ctk.CTkButton(bar, text="高级设置", width=112, height=38, corner_radius=10,
+        ctk.CTkButton(bar, text=T("高级设置"), width=112, height=38, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self.open_advanced).pack(side="right")
-        ctk.CTkButton(bar, text="声场布局", width=112, height=38, corner_radius=10,
+        ctk.CTkButton(bar, text=T("声场布局"), width=112, height=38, corner_radius=10,
                       font=F(13), fg_color=CARD_HI, hover_color=LINE,
                       text_color=TEXT, command=self.open_layout
                       ).pack(side="right", padx=(0, 10))
@@ -1223,7 +1252,7 @@ class App(ctk.CTk):
         try:
             self.devices = devices.list_render_devices()
         except Exception as exc:
-            self.log_error(f"枚举设备失败: {exc}")
+            self.log_error(f"{T('枚举设备失败: ')}{exc}")
             return
         labels = [d.label for d in self.devices]
         self.label_to_id = {d.label: d.id for d in self.devices}
@@ -1282,7 +1311,7 @@ class App(ctk.CTk):
             try:
                 self.bridge.apply(self.cfg)
             except Exception as exc:
-                self.log_error(f"应用配置失败: {exc}")
+                self.log_error(f"{T('应用配置失败: ')}{exc}")
 
     def toggle(self) -> None:
         if self.bridge is not None and self.bridge.running:
@@ -1292,12 +1321,12 @@ class App(ctk.CTk):
 
     def start(self) -> None:
         if not self.cfg.tap_device_id:
-            self.log_error("请先选择监听源设备")
+            self.log_error(T("请先选择监听源设备"))
             return
         a, b = self.cfg.sinks[0], self.cfg.sinks[1]
         used = [s.device_id for s in self.cfg.sinks if s.device_id]
         if len(set(used)) != len(used):
-            self.log_error("有两只音箱选了同一个设备")
+            self.log_error(T("有两只音箱选了同一个设备"))
             return
         self._apply_tap_mute()
         if not self._atexit_done:
@@ -1307,22 +1336,22 @@ class App(ctk.CTk):
             self.bridge = Bridge(self.cfg)
             self.bridge.start()
         except Exception:
-            self.log_error("启动失败：\n" + traceback.format_exc(limit=3))
+            self.log_error(T("启动失败：\n") + traceback.format_exc(limit=3))
             return
-        self.btn_run.configure(text="停止", fg_color=CARD_HI, hover_color=LINE,
+        self.btn_run.configure(text=T("停止"), fg_color=CARD_HI, hover_color=LINE,
                                text_color=TEXT)
-        self.pill.configure(text="运行中", text_color=OK)
-        self.lbl_state.configure(text="运行中", text_color=OK)
+        self.pill.configure(text=T("运行中"), text_color=OK)
+        self.lbl_state.configure(text=T("运行中"), text_color=OK)
         if self.tray is not None:
             self.tray.refresh()
 
     def stop(self) -> None:
         if self.bridge is not None:
             self.bridge.stop()
-        self.btn_run.configure(text="启动", fg_color=ACCENT,
+        self.btn_run.configure(text=T("启动"), fg_color=ACCENT,
                                hover_color=ACCENT_H, text_color="#ffffff")
-        self.pill.configure(text="已停止", text_color=MUTED)
-        self.lbl_state.configure(text="已停止", text_color=MUTED)
+        self.pill.configure(text=T("已停止"), text_color=MUTED)
+        self.lbl_state.configure(text=T("已停止"), text_color=MUTED)
         self.meter.set(0)
         self._restore_tap()
         if self.tray is not None:
@@ -1364,7 +1393,7 @@ class App(ctk.CTk):
             self._orig_default = devices.get_default_render_id() or ""
         self._default_switched = devices.set_default_render(self.cfg.tap_device_id)
         if self._default_switched:
-            self.btn_default.configure(text="已切换", fg_color=CARD, text_color=OK)
+            self.btn_default.configure(text=T("已切换"), fg_color=CARD, text_color=OK)
 
     def click_test(self) -> None:
         if self.bridge is not None and self.bridge.running:
@@ -1447,21 +1476,21 @@ class App(ctk.CTk):
             if st and st["capture"]["connected"]:
                 peak = st["capture"]["peak"]
                 self.lbl_cap.configure(
-                    text=f"采集  {self.cfg.tap_device_name}   输入峰值 {peak:.2f}")
+                    text=f"{T('采集  ')}{self.cfg.tap_device_name}{T('   输入峰值 ')}{peak:.2f}")
                 self.meter.set(min(1.0, peak * 1.6))
             elif running:
-                self.lbl_cap.configure(text="采集  未连接，重试中…")
+                self.lbl_cap.configure(text=T("采集  未连接，重试中…"))
                 self.meter.set(0)
             else:
-                self.lbl_cap.configure(text="采集  —")
+                self.lbl_cap.configure(text=T("采集  —"))
                 self.meter.set(0)
 
             if running and st:
                 parts = []
                 for i, s in enumerate(st["sinks"]):
-                    side = "左" if i == 0 else ("右" if i == 1 else f"#{i + 1}")
+                    side = T("左") if i == 0 else (T("右") if i == 1 else f"#{i + 1}")
                     if not s["connected"]:
-                        parts.append(f"{side} 未连接")
+                        parts.append(f"{side}{T(' 未连接')}")
                     else:
                         parts.append(f"{side} {s['fill_ms']:.0f}ms / "
                                      f"{s['ratio_ppm']:+.0f}ppm")
