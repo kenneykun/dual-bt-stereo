@@ -104,11 +104,16 @@ vanish when the monitor sleeps (HDMI endpoints do).
 **Virtual cable** in the Advanced header opens this panel, so there is no need
 to hunt for the download page:
 
-- **Install** downloads the official package from vb-audio.com (~1 MB) and runs
-  it with VB-CABLE's own `-i -h` switch, elevated; one UAC prompt, a few seconds;
+- **Install** downloads the official package from vb-audio.com (~1 MB), **extracts the
+  whole pack** (the setup needs the .inf/.cat/.sys files beside it; unpacking only the
+  exe fails silently), then runs it with the vendor's `-i -h` switch; Windows prompts
+  once when UAC is enabled, and runs elevated directly when UAC is off;
 - **Uninstall** uses `-u -h`; one more confirmation, nothing left behind;
 - once installed it appears as `CABLE Input`, tagged `[Virtual]`, and is
   preferred as the tap device.
+
+Measured: the install takes about 5 s, and an end-to-end selftest with the cable
+as the tap reports cap=OK with 0 underruns on both sinks.
 
 Three commitments:
 
