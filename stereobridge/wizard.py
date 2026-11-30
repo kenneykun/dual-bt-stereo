@@ -33,7 +33,7 @@ def _clip_worker(dev_id: str, clip) -> None:
 
 class Wizard(ctk.CTkToplevel):
     STEPS = [
-        ("欢迎", "三分钟把两只蓝牙音箱配成左右声道"),
+        ("欢迎", "三分钟把两只音箱配成左右声道"),
         ("监听源", "让声音先流进一个本地输出，程序才能抓到"),
         ("两只音箱", "指定哪只是左、哪只是右"),
         ("试音校准", "确认两边都出声，并把响度调平"),
@@ -232,24 +232,25 @@ class Wizard(ctk.CTkToplevel):
 
     # -- steps -----------------------------------------------------------
     def _s_welcome(self, parent) -> None:
-        bt = [d for d in self.app.devices if d.is_stereo_bt]
-        self._text(parent, T("这个程序把两只蓝牙音箱拆成真正的左右声道："
+        usable = [d for d in self.app.devices if d.is_selectable]
+        self._text(parent, T("这个程序把两只音箱拆成真正的左右声道："
                              "左声道只给 A，右声道只给 B。"), 14, TEXT, "bold",
                    (22, 6))
         self._text(parent, T("开始之前请确认："), 13, TEXT, "bold", (10, 4))
-        for line in (T("两只音箱都已经和这台电脑配对过（Windows 设置 → 蓝牙）"),
+        for line in (T("两只音箱都已经被这台电脑识别（蓝牙设备需先在系统设置里配对）"),
                      T("它们现在没有在播放别的音频"),
                      T("电脑上有一个本地输出可以当「监听源」（板载声卡或显示器 HDMI）")):
             self._text(parent, f"·  {line}", 13, MUTED, "normal", (3, 0))
-        found = f"{T('已检测到 ')}{len(bt)}{T(' 只蓝牙立体声设备')}" if bt else T("还没检测到蓝牙音箱")
-        self._text(parent, found, 13, OK if len(bt) >= 2 else DANGER, "bold",
+        found = (f"{T('已检测到 ')}{len(usable)}{T(' 个可用输出')}" if usable
+                 else T("还没检测到可用输出"))
+        self._text(parent, found, 13, OK if len(usable) >= 2 else DANGER, "bold",
                    (18, 0))
         self._text(parent, T("随时可以按窗口右上角关闭，之后从「高级设置 → 重新引导」再打开。"),
                    11, MUTED, "normal", (10, 0))
 
     def _s_tap(self, parent) -> None:
         cfg = self.app.cfg
-        self._text(parent, T("程序不能直接抓蓝牙设备的声音，只能抓某个输出设备的混音。"
+        self._text(parent, T("程序不能直接抓某个音箱的声音，只能抓某个输出设备的混音。"
                              "所以需要一个「监听源」：所有应用的声音先流进它，程序从那里取。"),
                    13, TEXT, "normal", (22, 8))
         self._text(parent, T("建议选板载声卡或显示器 HDMI。程序运行时会把它静音，"
@@ -278,7 +279,7 @@ class Wizard(ctk.CTkToplevel):
 
     def _s_sinks(self, parent) -> None:
         cfg = self.app.cfg
-        bt = [d for d in self.app.devices if d.is_stereo_bt]
+        usable = [d for d in self.app.devices if d.is_selectable]
         labels = [d.label for d in self.app.devices]
         self._text(parent, T("选两只音箱。左右可以随时互换，不影响其它设置。"),
                    13, TEXT, "normal", (22, 10))
@@ -287,8 +288,8 @@ class Wizard(ctk.CTkToplevel):
             current = cfg.sinks[i].device_name
             current_label = next((d.label for d in self.app.devices
                                   if d.id == cfg.sinks[i].device_id), "")
-            if not current_label and i < len(bt):
-                current_label = bt[i].label
+            if not current_label and i < len(usable):
+                current_label = usable[i].label
 
             def changed(label: str, idx: int = i) -> None:
                 dev = next((d for d in self.app.devices if d.label == label), None)
@@ -298,9 +299,9 @@ class Wizard(ctk.CTkToplevel):
                     self._err.set("")
 
             self._option_row(parent, name, labels, current_label, changed)
-            if not cfg.sinks[i].device_id and i < len(bt):
-                cfg.sinks[i].device_id = bt[i].id
-                cfg.sinks[i].device_name = bt[i].name
+            if not cfg.sinks[i].device_id and i < len(usable):
+                cfg.sinks[i].device_id = usable[i].id
+                cfg.sinks[i].device_name = usable[i].name
             _ = current
 
         ctk.CTkButton(parent, text=T("左右互换"), width=110, height=32,

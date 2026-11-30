@@ -63,9 +63,34 @@ class RenderDevice:
         return self.is_bluetooth and "hands-free" not in n and "ag audio" not in n
 
     @property
+    def is_usb(self) -> bool:
+        return self.enumerator.upper() == "USB"
+
+    @property
+    def is_hands_free(self) -> bool:
+        """The mono communications channel -- never a good stereo sink."""
+        n = self.name.lower()
+        return "hands-free" in n or "ag audio" in n
+
+    @property
+    def is_selectable(self) -> bool:
+        """Any endpoint we can drive as a channel.
+
+        This used to be "stereo Bluetooth only", which made USB and 3.5 mm
+        outputs unselectable even though the engine handles any render
+        endpoint identically.  Anything but the mono hands-free channel is
+        fair game now.
+        """
+        return not self.is_hands_free
+
+    @property
     def label(self) -> str:
-        if self.is_bluetooth:
-            tag = T("蓝牙免提") if self.enumerator.upper() == "BTHHFENUM" else T("蓝牙")
+        if self.is_hands_free:
+            tag = T("蓝牙免提")
+        elif self.is_bluetooth:
+            tag = T("蓝牙")
+        elif self.is_usb:
+            tag = "USB"
         else:
             tag = T("本地")
         return f"{self.name}  [{tag}]"

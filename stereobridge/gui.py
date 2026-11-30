@@ -1066,7 +1066,7 @@ class App(ctk.CTk):
         left.pack(side="left")
         ctk.CTkLabel(left, text=T("双蓝牙立体声"), font=F(24, "bold"),
                      text_color=TEXT).pack(anchor="w")
-        ctk.CTkLabel(left, text=T("把两只蓝牙音箱变成一对真正的左右声道"),
+        ctk.CTkLabel(left, text=T("把两只音箱变成一对真正的左右声道（蓝牙 / USB / 3.5mm）"),
                      font=F(12), text_color=MUTED).pack(anchor="w", pady=(2, 0))
 
         right = ctk.CTkFrame(head, fg_color="transparent")
@@ -1264,15 +1264,17 @@ class App(ctk.CTk):
 
         tap = next((d for d in self.devices if d.id == self.cfg.tap_device_id), None)
         if tap is None:
-            tap = next((d for d in self.devices if not d.is_bluetooth), self.devices[0])
+            sink_ids = {s.device_id for s in self.cfg.sinks if s.device_id}
+            tap = next((d for d in self.devices if d.id not in sink_ids),
+                       self.devices[0])
         self._select_tap(tap)
 
-        bt = [d for d in self.devices if d.is_stereo_bt]
+        candidates = [d for d in self.devices if d.is_selectable]
         used: set[str] = set()
         for i, menu in enumerate(self.sink_menus):
             cur = next((d for d in self.devices if d.id == self.cfg.sinks[i].device_id), None)
             if cur is None or cur.id in used:
-                cur = next((d for d in bt if d.id not in used), None)
+                cur = next((d for d in candidates if d.id not in used), None)
             if cur is not None:
                 used.add(cur.id)
                 self._select_sink(i, cur)

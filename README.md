@@ -2,8 +2,8 @@
 
 # Dual Bluetooth Stereo
 
-Turn two Bluetooth speakers into a real left/right stereo pair on Windows 10 / 11.
-**One exe. No Python install, no virtual audio driver.**
+Turn two speakers into a real left/right stereo pair on Windows 10 / 11.
+**Bluetooth, USB and 3.5 mm outputs can be mixed freely. One exe, no Python, no virtual audio driver.**
 
 ![Main window](main-en.png)
 
@@ -11,7 +11,8 @@ Turn two Bluetooth speakers into a real left/right stereo pair on Windows 10 / 1
 
 ## Why this exists
 
-Windows has **no** way to send independent audio to two Bluetooth devices at once:
+Windows has **no** way to send independent audio to two output devices at once —
+it does not matter whether they are Bluetooth, USB, 3.5 mm or HDMI:
 
 - only one default playback device can be active at a time;
 - the LE Audio "shared audio" feature in Win11 24H2 broadcasts **the same mix** to several
@@ -176,15 +177,16 @@ It depends which layer you ask about:
 |---|---|---|
 | Bluetooth itself | **7** | one piconet supports at most 7 active slaves ([BT 4.2 spec](https://android.googlesource.com/platform/compatibility/cdd/+/870886abbd243df54d8188de401b8a6b0114328f)) |
 | Bandwidth | **3–4** | SBC is ~328 kbps per stream; five streams need 1.64 Mbps, right at the EDR ceiling |
-| Windows in practice | **2–3** | Microsoft's stack makes no promises about concurrent A2DP streams and it depends heavily on the adapter; on this machine a CSR8510 handles 2 and that's it |
+| Windows in practice (Bluetooth) | **2–3** | Microsoft's stack makes no promises about concurrent A2DP streams and it depends heavily on the adapter; on this machine a CSR8510 handles 2 and that's it |
+| USB / 3.5 mm / HDMI | **no practical limit** | these are plain audio endpoints, not radio links |
 
 Measured here: two streams are stable (8 s continuous, 0 underruns, 0 dropped blocks).
 A third is not something I'd promise.
 
-**The software itself imposes no limit** — it supports up to 8 outputs and accepts non-Bluetooth
-endpoints such as HDMI and USB sound cards. For "many speakers", the sane approach is a **mixed
-setup**: two Bluetooth plus HDMI plus a few USB speakers. You get the count without saturating
-the Bluetooth link.
+**Any output endpoint can be a channel** — Bluetooth speakers, USB speakers, the 3.5 mm jack,
+HDMI, a USB sound card. The app supports up to 8 outputs and does not care what is behind them.
+A **mixed setup** is often the best one: two Bluetooth plus a USB speaker plus HDMI, so you get
+the count without saturating the Bluetooth link.
 
 The only way past the Bluetooth limit is **LE Audio / Auracast**, which is broadcast — the
 official line is "an unlimited number of receivers"
@@ -440,6 +442,7 @@ Packaged builds write to **`%APPDATA%\DualBTStereo\`**; source runs use `configs
 
 **A speaker shows up twice**
 - Pick the `Stereo` endpoint, not `Hands-Free AG Audio` — the latter is mono and sounds poor.
+- USB speakers often expose several endpoints (analogue, S/PDIF); pick the one that actually plays.
 
 **The exe won't open / flashes and closes**
 - Check `%APPDATA%\DualBTStereo\crash.log`.

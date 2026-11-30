@@ -1,10 +1,12 @@
-Two Bluetooth speakers as one real left/right stereo pair. Windows 10/11, single exe, no
-Python install, no virtual audio driver.
+Any two speakers as one real left/right stereo pair — Bluetooth, USB and 3.5 mm can be
+mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
 
 ## Highlights
 
 - **WASAPI loopback capture** — records from a muted local endpoint, so there is no virtual
   sound card to install
+- **Any output endpoint as a channel** — Bluetooth speakers, USB speakers, the 3.5 mm jack,
+  HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Independent drift control per sink** — ring buffer + PI-controlled resampling; measured
   ±100 ppm, 0 underruns, 0 dropped blocks
 - **Six one-click presets** — Flat / Bass / Vocal / Treble / Clarity / Night, with the fine
@@ -36,11 +38,14 @@ Full documentation: [README](README.md) · [简体中文](README.zh-CN.md)
 
 ---
 
-把两只蓝牙音箱拼成一对真正的左右声道。Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动。
+把任意两只音箱拼成一对真正的左右声道——蓝牙、USB、3.5mm 可以自由组合。
+Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动。
 
 ## 亮点
 
 - **WASAPI loopback 抓音**：从被静音的本地端点采集，不需要装虚拟声卡
+- **任何输出端点都能当一路**：蓝牙音箱、USB 音箱、3.5mm 接口、HDMI、USB 声卡，
+  最多 8 路、可自由混合
 - **每路独立漂移控制**：环形缓冲 + PI 重采样，实测 ±100 ppm、0 欠载、0 丢块
 - **六种一键音色预设**：原声 / 低音 / 人声 / 高音 / 清晰 / 夜间，精细参数收在高级面板
 - **声场布局**：拖动房间图摆位，按 343 m/s 自动对齐，等功率声像，环绕矩阵，最多 8 路输出

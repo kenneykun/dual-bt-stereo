@@ -71,7 +71,7 @@ EN: dict[str, str] = {
     " 个 · bthserv ": " · bthserv ",
     " 个同时可用，多适配器容易互相抢占设备":
         " active at once; multiple adapters fight over devices",
-    " 只蓝牙立体声设备": " Bluetooth stereo device(s) found",
+    " 个可用输出": " usable output(s) found",
     " 失败": " failed",
     " 已配对": " paired",
     " 未完成配对 —— 请先在系统设置里配对":
@@ -93,8 +93,8 @@ EN: dict[str, str] = {
     "▶  试听 左 A": "▶  Audition A",
     "▶ 单箱节拍": "▶ Single speaker",
     "▶ 双箱同步": "▶ Both speakers",
-    "三分钟把两只蓝牙音箱配成左右声道":
-        "Pair two Bluetooth speakers as left/right in three minutes",
+    "三分钟把两只音箱配成左右声道":
+        "Pair two speakers as left/right in three minutes",
     "上一步": "Back",
     "下一步": "Next",
     "不做任何修饰，忠实还原": "No processing, faithful to the source",
@@ -106,8 +106,8 @@ EN: dict[str, str] = {
         "Latency already matches; no correction needed",
     "两只音箱灵敏度不同时，用这里把响度调平":
         "Use these to balance speakers of different sensitivity",
-    "两只音箱都已经和这台电脑配对过（Windows 设置 → 蓝牙）":
-        "Both speakers are already paired with this PC (Windows Settings → Bluetooth)",
+    "两只音箱都已经被这台电脑识别（蓝牙设备需先在系统设置里配对）":
+        "Both speakers are already visible to this PC (pair Bluetooth ones in Settings first)",
     "中置": "Centre",
     "中音": "Mid",
     "中频 +5 dB，人声更靠前": "Mids +5 dB, brings voices forward",
@@ -221,8 +221,8 @@ EN: dict[str, str] = {
     "找不到服务 ": "Service not found: ",
     "找不到设备——通常意味着它已不在配对列表里，或不在范围内":
         "Device not found — usually means it is no longer paired or out of range",
-    "把两只蓝牙音箱变成一对真正的左右声道":
-        "Two Bluetooth speakers as one real stereo pair",
+    "把两只音箱变成一对真正的左右声道（蓝牙 / USB / 3.5mm）":
+        "Two speakers as one real stereo pair (Bluetooth / USB / 3.5 mm)",
     "把两只音箱的响度调平（交替播放更容易听出差别）。这里调的就是主界面上那两路音量，会保存下来：":
         "Balance the two speakers (alternating makes the difference easier to "
         "hear). These are the same two volumes as the main window, and they are saved:",
@@ -290,7 +290,7 @@ EN: dict[str, str] = {
     "监听源": "Tap device",
     "监听源   ": "Tap   ",
     "确认两边都出声，并把响度调平": "Confirm both play, and balance their loudness",
-    "程序不能直接抓蓝牙设备的声音，只能抓某个输出设备的混音。所以需要一个「监听源」：所有应用的声音先流进它，程序从那里取。":
+    "程序不能直接抓某个音箱的声音，只能抓某个输出设备的混音。所以需要一个「监听源」：所有应用的声音先流进它，程序从那里取。":
         "The app cannot capture a Bluetooth device directly; it captures the mix "
         "of an output device. That is what the tap device is for: everything "
         "plays into it and the app reads from there.",
@@ -347,8 +347,8 @@ EN: dict[str, str] = {
     "输入增益": "Input gain",
     "运行中": "Running",
     "还没有可载入的配置": "No profiles to load yet",
-    "还没检测到蓝牙音箱": "No Bluetooth speakers detected yet",
-    "这个程序把两只蓝牙音箱拆成真正的左右声道：左声道只给 A，右声道只给 B。":
+    "还没检测到可用输出": "No usable outputs detected yet",
+    "这个程序把两只音箱拆成真正的左右声道：左声道只给 A，右声道只给 B。":
         "This app splits audio into real left/right: left goes to A only, right to B only.",
     "这只音箱还没选设备": "This speaker has no device selected",
     "这里才是混音台；主界面日常用不着":

@@ -38,13 +38,21 @@ def run(report: Callable[[str], None] | None = None,
     devs = devices.list_render_devices()
     say("active render endpoints:")
     for d in devs:
-        say(f"   {'BT ' if d.is_bluetooth else '   '}{d.name}")
+        kind = "BT " if d.is_bluetooth else ("USB" if d.is_usb else "   ")
+        say(f"   {kind} {d.name}")
 
-    tap = next((d for d in devs if not d.is_bluetooth), None)
-    a = _pick(devs, "Redmi", "Stereo")
-    b = _pick(devs, "小爱", "Stereo")
+    # any endpoint can be a sink now; the tap just has to be a different one.
+    usable = [d for d in devs if d.is_selectable]
+    tap = next((d for d in devs if not d.is_selectable), None)
+    if tap is None:
+        local = [d for d in devs if not d.is_bluetooth and not d.is_usb]
+        tap = local[0] if local else (devs[0] if devs else None)
+    sinks = [d for d in usable if tap is None or d.id != tap.id]
+    a = sinks[0] if len(sinks) > 0 else None
+    b = sinks[1] if len(sinks) > 1 else None
     if not (tap and a and b):
-        say("!! could not auto-pick tap / sink A / sink B")
+        say("!! could not auto-pick tap / sink A / sink B "
+            "(need one spare output plus two others)")
         return False, lines
     say(f"tap  : {tap.name}")
     say(f"sinkA: {a.name}")
