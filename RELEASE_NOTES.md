@@ -9,6 +9,9 @@ mixed freely. Windows 10/11, single exe, no Python, no virtual audio driver.
   HDMI, a USB sound card; up to 8 outputs, freely mixed
 - **Fix**: the cable installer did nothing - only the setup exe was unpacked, but it
   needs the .inf/.cat/.sys files beside it; the whole pack is extracted now
+- **Fix**: the volume slider started at 0 and wrote that to the endpoint on the first
+  touch, silencing everything. It now initialises from the real endpoint volume and
+  never writes unless you actually move it
 - **Volume is now the system volume**: the tap endpoint volume is no longer pinned to
   100 %, so the keyboard volume keys work; the app bar and Windows stay in sync
 - **Global volume bar** outside the pages, visible on both
@@ -93,6 +96,8 @@ Windows 10/11，单文件 exe，无需 Python，也不需要虚拟声卡驱动�
   最多 8 路、可自由混合
 - **修复**：虚拟声卡安装没有反应——之前只解压了 setup.exe，而它需要同目录的
   .inf/.cat/.sys；现在整包解压，实测 5 秒安装成功、自测通过
+- **修复**：音量滑块初始值是 0，一碰就把端点音量写成 0、整个设备静音。
+  现在启动时读取真实音量作为初始值，只有真的拖动才写入
 - **音量就是系统音量**：不再把监听源音量钉死在 100%，键盘音量键恢复生效，
   程序里的滑块和 Windows 完全同步
 - **音量条移到分页之外**，两个页面都能用

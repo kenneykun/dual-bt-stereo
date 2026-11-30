@@ -1242,13 +1242,24 @@ class App(ctk.CTk):
         bar.pack(fill="x", padx=26, pady=(8, 2))
         ctk.CTkLabel(bar, text=T("音量"), font=F(13), text_color=MUTED,
                      width=44, anchor="w").pack(side="left", padx=(16, 4))
+        # start from the real endpoint volume: a slider that begins at 0 would
+        # write 0 on the first touch and silence everything
+        start = 100
+        if self.cfg.tap_device_id:
+            current = devices.get_volume(self.cfg.tap_device_id)
+            if current is not None:
+                start = int(round(float(current) * 100.0))
+        self._vol_ready = False
+        self._vol_syncing = False
+
         self.gvol = ctk.CTkSlider(
             bar, from_=0, to=100, height=16, corner_radius=8,
             button_color=ACCENT, button_hover_color=ACCENT_H,
             progress_color=ACCENT, fg_color=CARD_HI,
             command=self._on_volume)
+        self.gvol.set(start)
         self.gvol.pack(side="left", fill="x", expand=True, padx=(6, 10), pady=12)
-        self.gvol_label = ctk.CTkLabel(bar, text="—", font=F(13, "bold"),
+        self.gvol_label = ctk.CTkLabel(bar, text=f"{start}%", font=F(13, "bold"),
                                        text_color=TEXT, width=52, anchor="e")
         self.gvol_label.pack(side="left", padx=(0, 8))
         self.gvol_note = ctk.CTkLabel(bar, text=T("跟随系统音量"), font=F(10),
@@ -1256,10 +1267,13 @@ class App(ctk.CTk):
         self.gvol_note.pack(side="left", padx=(0, 14))
         self._vol_at = 0.0
         self._vol_sync_at = 0.0
+        self._vol_ready = True
 
     def _on_volume(self, value: float) -> None:
         """Slider moved: write straight through to the endpoint volume."""
         self.gvol_label.configure(text=f"{float(value):.0f}%")
+        if not getattr(self, "_vol_ready", False) or getattr(self, "_vol_syncing", False):
+            return
         tap = self.cfg.tap_device_id
         if not tap:
             return
@@ -1278,10 +1292,17 @@ class App(ctk.CTk):
         if vol is None:
             self.gvol_note.configure(text=T("无法读取"), text_color=WARN)
             return
-        self.gvol_note.configure(text=T("跟随系统音量"), text_color=MUTED)
         percent = round(float(vol) * 100.0)
+        if percent <= 0:
+            self.gvol_note.configure(text=T("已静音"), text_color=WARN)
+        else:
+            self.gvol_note.configure(text=T("跟随系统音量"), text_color=MUTED)
         if abs(percent - float(self.gvol.get())) >= 2.0:
-            self.gvol.set(percent)
+            self._vol_syncing = True
+            try:
+                self.gvol.set(percent)
+            finally:
+                self._vol_syncing = False
         self.gvol_label.configure(text=f"{percent:.0f}%")
 
     def _build_pager(self) -> None:
