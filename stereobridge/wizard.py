@@ -37,7 +37,7 @@ class Wizard(ctk.CTkToplevel):
         ("监听源", "让声音先流进一个本地输出，程序才能抓到"),
         ("两只音箱", "指定哪只是左、哪只是右"),
         ("试音校准", "确认两边都出声，并把响度调平"),
-        ("延迟校准", "听齐两只音箱：手动调，也可以让自动估算给个起点"),
+        ("延迟校准", "量出两只音箱的延迟差并补偿"),
         ("完成", "就绪"),
     ]
 
@@ -386,7 +386,101 @@ class Wizard(ctk.CTkToplevel):
             return T("已对齐")
         return f"{T('B 晚 ')}{v:.0f} ms" if v > 0 else f"{T('A 晚 ')}{-v:.0f} ms"
 
+    # -- 延迟校准：两种形态 ----------------------------------------------
     def _s_latency(self, parent) -> None:
+        """Microphone present -> minimal UI; otherwise the full manual one."""
+        mics = measure.microphones()
+        if mics and not getattr(self, "_lat_manual", False):
+            self._s_latency_simple(parent, mics)
+        else:
+            self._s_latency_full(parent, mics)
+
+    def _best_mic_index(self, mics) -> int:
+        """Prefer a mic that is NOT attached to one of the speakers.
+
+        A speakerphone's own microphone runs echo cancellation and removes
+        that speaker's sound, which is exactly the signal the measurement
+        needs -- so a separate mic is always the better choice.
+        """
+        names = [n for _, n in mics]
+        speaker_keys = []
+        for d in self.app.devices:
+            key = d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name
+            if key and len(key) >= 4:
+                speaker_keys.append(key[:8])
+        for i, n in enumerate(names):
+            if not any(k in n for k in speaker_keys):
+                return i
+        return 0
+
+    def _s_latency_simple(self, parent, mics) -> None:
+        self._lat_simple = True
+        self._mic_ids = [mid for mid, _ in mics]
+        self._mic_index = self._best_mic_index(mics)
+        self._measuring = False
+        self._measure_result = None
+        self._loop_mode = None
+        self._loop_stop = threading.Event()
+
+        box = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=16)
+        box.pack(fill="x", padx=24, pady=(12, 8))
+        ctk.CTkLabel(box, text=T("自动测量延迟"), font=F(19, "bold"),
+                     text_color=TEXT).pack(pady=(22, 6))
+        ctk.CTkLabel(box, text=T("用麦克风听两只音箱各自的拍点，自动算出差值。"
+                                 "不用敲击，也不用靠耳朵判断。"),
+                     font=F(12), text_color=MUTED, wraplength=520,
+                     justify="center").pack(pady=(0, 18))
+        self.big_btn = ctk.CTkButton(box, text=T("开始自动测量"), width=300, height=54,
+                                     corner_radius=14, font=F(16, "bold"),
+                                     fg_color=ACCENT, hover_color=ACCENT_H,
+                                     command=self._mic_measure)
+        self.big_btn.pack(pady=(0, 14))
+        self.simple_status = ctk.CTkLabel(box, text="", font=F(12),
+                                          text_color=MUTED, wraplength=520)
+        self.simple_status.pack(pady=(0, 4))
+        self.simple_result = ctk.CTkLabel(box, text="", font=F(22, "bold"),
+                                          text_color=OK)
+        self.simple_result.pack(pady=(0, 4))
+        mic_name = mics[self._mic_index][1]
+        shared = any(k and k in mic_name for k in [
+            (d.name.split("(")[-1].rstrip(")") if "(" in d.name else d.name)[:8]
+            for d in self.app.devices if d.is_selectable])
+        ctk.CTkLabel(box, text=f"{T('麦克风：')}{mic_name}",
+                     font=F(11), text_color=MUTED).pack(pady=(0, 4))
+        if shared:
+            ctk.CTkLabel(box, text=T("这个麦克风属于音箱本身，回声消除可能让它测不准；"
+                                     "有独立麦克风的话优先用那个。"),
+                         font=F(10), text_color=WARN, wraplength=500,
+                         justify="center").pack(pady=(0, 14))
+        else:
+            ctk.CTkLabel(box, text="").pack(pady=(0, 14))
+
+        ctk.CTkButton(parent, text=T("改用听感手动校准"), width=170, height=28,
+                      corner_radius=9, font=F(11), fg_color="transparent",
+                      hover_color=CARD, text_color=MUTED,
+                      command=self._lat_switch_manual).pack(pady=(2, 0))
+
+    def _lat_switch_manual(self) -> None:
+        self._stop_loop()
+        self._lat_manual = True
+        self.goto(4)
+
+    def _lat_switch_auto(self) -> None:
+        self._stop_loop()
+        self._lat_manual = False
+        self.goto(4)
+
+    def _selected_mic_id(self) -> str:
+        try:
+            if getattr(self, "_lat_simple", False):
+                return self._mic_ids[self._mic_index]
+            idx = list(self.mic_menu.cget("values")).index(self.mic_menu.get())
+            return self.mic_ids[idx]
+        except Exception:
+            return ""
+
+    def _s_latency_full(self, parent, mics=None) -> None:
+        self._lat_simple = False
         self._taps = []
         self._t0 = None
         self._track_done = True
@@ -495,6 +589,12 @@ class Wizard(ctk.CTkToplevel):
                                                     "自动算出延迟差——不用敲击。"),
                                      font=F(11), text_color=MUTED, anchor="w")
         self.mic_note.pack(anchor="w", padx=24, pady=(2, 0))
+        if getattr(self, "_mic_ids", None):
+            ctk.CTkButton(parent, text=T("用麦克风自动测量"), width=160, height=26,
+                          corner_radius=9, font=F(11), fg_color="transparent",
+                          hover_color=CARD, text_color=MUTED,
+                          command=self._lat_switch_auto).pack(anchor="w", padx=24,
+                                                              pady=(2, 0))
 
         self._lat_verdict = ctk.CTkLabel(parent, text="", font=F(12, "bold"),
                                          text_color=OK, justify="left", anchor="w",
@@ -619,18 +719,23 @@ class Wizard(ctk.CTkToplevel):
         if not (cfg.tap_device_id and cfg.sinks[0].device_id and cfg.sinks[1].device_id):
             self._err.set(T("先选好监听源和两只音箱"))
             return
-        try:
-            idx = self.mic_menu.cget("values").index(self.mic_menu.get())
-            mic_id = self.mic_ids[idx]
-        except Exception:
+        mic_id = self._selected_mic_id()
+        if not mic_id:
             self._err.set(T("没有可用的麦克风"))
             return
 
         self._stop_loop()
         self._measuring = True
         self._measure_result = None
-        self.btn_mic.configure(state="disabled", text=T("测量中…"))
-        self.mic_note.configure(text=T("正在播放拍点并录音，约 10 秒…"), text_color=WARN)
+        if getattr(self, "_lat_simple", False):
+            self.big_btn.configure(state="disabled", text=T("测量中…"))
+            self.simple_result.configure(text="")
+            self.simple_status.configure(text=T("正在播放拍点并录音，约 10 秒…"),
+                                         text_color=WARN)
+        else:
+            self.btn_mic.configure(state="disabled", text=T("测量中…"))
+            self.mic_note.configure(text=T("正在播放拍点并录音，约 10 秒…"),
+                                    text_color=WARN)
         if not (self.app.bridge and self.app.bridge.running):
             self.app.start()
 
@@ -660,11 +765,19 @@ class Wizard(ctk.CTkToplevel):
             return
         res = self._measure_result
         self._measuring = False
-        self.btn_mic.configure(state="normal", text=T("自动测量"))
+        simple = getattr(self, "_lat_simple", False)
+        if simple:
+            self.big_btn.configure(state="normal", text=T("重新测量"))
+        else:
+            self.btn_mic.configure(state="normal", text=T("自动测量"))
 
         if res.get("error") or res.get("delta_ms") is None:
-            self.mic_note.configure(
-                text=f"{T('测量失败：')}{res.get('error', '')}", text_color=DANGER)
+            msg = self._measure_error_text(res.get("error", ""))
+            if simple:
+                self.simple_status.configure(text=msg, text_color=DANGER,
+                                             wraplength=520)
+            else:
+                self.mic_note.configure(text=msg, text_color=DANGER)
             return
 
         delta = float(res["delta_ms"])
@@ -680,10 +793,32 @@ class Wizard(ctk.CTkToplevel):
             pass
 
         side = T("右 B 比左 A 慢 ") if delta >= 0 else T("左 A 比右 B 慢 ")
-        self.mic_note.configure(
-            text=(f"{T('测得 ')}{side}{abs(delta):.0f} ms"
-                  f"{T('，已自动补偿。离散 ±')}{spread:.1f} ms"),
-            text_color=OK if spread <= 25 else WARN)
+        good = spread <= 25
+        if simple:
+            self.simple_result.configure(
+                text=f"{side}{abs(delta):.0f} ms",
+                text_color=OK if good else WARN)
+            self.simple_status.configure(
+                text=(f"{T('已自动补偿。')}"
+                      f"{T('离散 ±')}{spread:.1f} ms"
+                      + ("" if good else T("，建议重测"))),
+                text_color=OK if good else WARN)
+        else:
+            self.mic_note.configure(
+                text=(f"{T('测得 ')}{side}{abs(delta):.0f} ms"
+                      f"{T('，已自动补偿。离散 ±')}{spread:.1f} ms"),
+                text_color=OK if good else WARN)
+
+    def _measure_error_text(self, code: str) -> str:
+        """Turn a measurement error code into something actionable."""
+        if code == "one_side_silent":
+            return T("这只麦克风属于其中一只音箱，回声消除把它自己的声音滤掉了。"
+                     "换一个独立的麦克风，或者改用听感校准。")
+        if code == "unstable":
+            return T("两次测量结果对不上，环境噪声可能太大。可以重测，或改用听感校准。")
+        if code == "clicks not detected":
+            return T("录不到清晰的拍点。确认两只音箱都在响，麦克风能听到它们。")
+        return f"{T('测量失败：')}{code}"
 
     # -- 看板 ------------------------------------------------------------
     def _lane_tick(self) -> None:

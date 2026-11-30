@@ -54,6 +54,20 @@ def T(text: str) -> str:
 
 
 EN: dict[str, str] = {
+    "这个麦克风属于音箱本身，回声消除可能让它测不准；有独立麦克风的话优先用那个。": "This mic belongs to a speaker; its echo cancellation may spoil the measurement. A separate mic is better.",
+    "这只麦克风属于其中一只音箱，回声消除把它自己的声音滤掉了。换一个独立的麦克风，或者改用听感校准。": "This microphone belongs to one of the speakers, and its echo cancellation removes that speaker's own sound. Use a separate microphone, or calibrate by ear instead.",
+    "两次测量结果对不上，环境噪声可能太大。可以重测，或改用听感校准。": "Two runs disagreed — the room may be too noisy. Try again, or calibrate by ear.",
+    "录不到清晰的拍点。确认两只音箱都在响，麦克风能听到它们。": "Could not hear clean bursts. Make sure both speakers play, and that the mic can hear them.",
+    "自动测量延迟": "Auto-measure latency",
+    "用麦克风听两只音箱各自的拍点，自动算出差值。不用敲击，也不用靠耳朵判断。": "The mic hears each speaker's click and computes the difference. No tapping, no listening test.",
+    "开始自动测量": "Start measurement",
+    "麦克风：": "Microphone: ",
+    "改用听感手动校准": "Calibrate by ear instead",
+    "用麦克风自动测量": "Use the microphone instead",
+    "重新测量": "Measure again",
+    "已自动补偿。": "Correction applied.",
+    "离散 ±": "spread ±",
+    "，建议重测": ", consider re-running",
     "麦克风": "Microphone",
     "自动测量": "Auto measure",
     "测量中…": "Measuring…",
@@ -172,8 +186,8 @@ EN: dict[str, str] = {
     "右声道 B": "Right B",
     "后": "Rear",
     "听音点": "Listening point",
-    "听齐两只音箱：手动调，也可以让自动估算给个起点":
-        "Align the two speakers by ear — or let the estimate give you a start",
+    "量出两只音箱的延迟差并补偿":
+        "Measure the gap between the two speakers and correct it",
     "启动": "Start",
     "启动中": "Starting",
     "启动后最小化到托盘": "Minimise to tray on start",
